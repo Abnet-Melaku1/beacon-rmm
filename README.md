@@ -1,5 +1,7 @@
 # Beacon RMM
 
+[![CI](https://github.com/Abnet-Melaku1/beacon-rmm/actions/workflows/ci.yml/badge.svg)](https://github.com/Abnet-Melaku1/beacon-rmm/actions/workflows/ci.yml)
+
 A multi-tenant Remote Monitoring & Management platform. A lightweight Go agent on each machine
 reports CPU, RAM and disk; the API ingests heartbeats, a live dashboard shows devices online/offline,
 alerts fire on problems, and admins run signed remote commands with a full audit log.
