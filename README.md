@@ -26,8 +26,15 @@ pnpm install
 cp infra/.env.example infra/.env
 docker compose -f infra/docker-compose.yml up -d --wait
 
+# create the API settings, then run it in watch mode: http://127.0.0.1:3000/health/ready
+cp apps/api/.env.example apps/api/.env
+pnpm --filter api dev
+
 # lint, format check and typecheck
 pnpm check
+
+# unit and integration tests (integration tests start their own containers)
+pnpm test
 ```
 
 ## Results
