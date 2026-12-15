@@ -1,0 +1,27 @@
+# Beacon RMM
+
+A multi-tenant Remote Monitoring & Management platform. A lightweight Go agent on each machine
+reports CPU, RAM and disk; the API ingests heartbeats, a live dashboard shows devices online/offline,
+alerts fire on problems, and admins run signed remote commands with a full audit log.
+
+> **Status:** early development (Stage 0 — foundations).
+
+## Stack
+
+NestJS (Fastify) · PostgreSQL + TimescaleDB · Redis · Go agent · React + Vite · pnpm workspaces
+
+## Requirements
+
+- Node.js 26 (see `.nvmrc`)
+- pnpm 10 (version pinned in `package.json`)
+
+## Getting started
+
+```bash
+pnpm install
+pnpm check
+```
+
+## Results
+
+Performance targets will be listed here only once they have been measured.

@@ -1,0 +1,6 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Refuse to install when the running Node doesn't satisfy "engines" (fail fast, not at runtime).
+engineStrict: true
