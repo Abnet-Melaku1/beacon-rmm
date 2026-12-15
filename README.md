@@ -14,11 +14,19 @@ NestJS (Fastify) · PostgreSQL + TimescaleDB · Redis · Go agent · React + Vit
 
 - Node.js 26 (see `.nvmrc`)
 - pnpm 10 (version pinned in `package.json`)
+- Docker with Compose
 
 ## Getting started
 
 ```bash
+# install dependencies
 pnpm install
+
+# create local settings, then start Postgres + TimescaleDB and Redis
+cp infra/.env.example infra/.env
+docker compose -f infra/docker-compose.yml up -d --wait
+
+# lint, format check and typecheck
 pnpm check
 ```
 

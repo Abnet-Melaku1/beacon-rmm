@@ -1,0 +1,53 @@
+# Local development only. Ports bind to 127.0.0.1 so nothing is reachable from the network.
+name: beacon-rmm
+
+services:
+  postgres:
+    image: timescale/timescaledb:2.32.3-pg18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?copy infra/.env.example to infra/.env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy infra/.env.example to infra/.env}
+      POSTGRES_DB: ${POSTGRES_DB:?copy infra/.env.example to infra/.env}
+      TIMESCALEDB_TELEMETRY: 'off'
+    ports:
+      - '127.0.0.1:${POSTGRES_PORT:-5442}:5432'
+    volumes:
+      # Postgres 18 keeps its data in /var/lib/postgresql/18/docker, so mount the parent, not /data.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      # -h forces TCP: during first-time init Postgres only listens on a socket and isn't ready yet.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+
+  redis:
+    image: redis:8.12.2-alpine
+    restart: unless-stopped
+    command:
+      - redis-server
+      # Queued heartbeats must survive a restart; at most about one second of writes can be lost.
+      - --appendonly
+      - 'yes'
+      - --appendfsync
+      - everysec
+      # When memory is full, reject writes instead of silently evicting queued data.
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - noeviction
+    ports:
+      - '127.0.0.1:${REDIS_PORT:-6389}:6379'
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres-data:
+  redis-data:
