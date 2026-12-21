@@ -6,7 +6,7 @@ A multi-tenant Remote Monitoring & Management platform. A lightweight Go agent o
 reports CPU, RAM and disk; the API ingests heartbeats, a live dashboard shows devices online/offline,
 alerts fire on problems, and admins run signed remote commands with a full audit log.
 
-> **Status:** early development (Stage 0 — foundations).
+> **Status:** early development (Stage 1 — agent, API and dashboard).
 
 ## Stack
 
@@ -28,8 +28,11 @@ pnpm install
 cp infra/.env.example infra/.env
 docker compose -f infra/docker-compose.yml up -d --wait
 
-# create the API settings, then run it in watch mode: http://127.0.0.1:3000/health/ready
+# create the API settings and the database tables
 cp apps/api/.env.example apps/api/.env
+pnpm --filter api db:migrate
+
+# run the API in watch mode: http://127.0.0.1:3000/health/ready
 pnpm --filter api dev
 
 # lint, format check and typecheck
