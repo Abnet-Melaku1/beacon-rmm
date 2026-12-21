@@ -2,6 +2,7 @@ import { Body, Controller, Header, Headers, Post, UseGuards } from '@nestjs/comm
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { z } from 'zod';
 import { DEVICE_OPERATING_SYSTEMS } from '../database/schema.js';
+import { parseBearerToken } from '../http/bearer-token.js';
 import {
   type EnrollmentResult,
   EnrollmentService,
@@ -34,8 +35,4 @@ export class EnrollmentController {
     if (token === undefined) throw new InvalidEnrollmentTokenError();
     return this.enrollment.enroll(token, device);
   }
-}
-
-function parseBearerToken(authorization = ''): string | undefined {
-  return /^Bearer ([\w-]+)$/i.exec(authorization)?.[1];
 }

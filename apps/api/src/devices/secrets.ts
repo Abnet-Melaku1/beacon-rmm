@@ -3,7 +3,10 @@ import { createHash, randomBytes } from 'node:crypto';
 const SECRET_BYTES = 32;
 
 // The prefix tells people and secret scanners what a leaked value is.
-type SecretPrefix = 'bcn_enroll_' | 'bcn_device_';
+export const ENROLLMENT_TOKEN_PREFIX = 'bcn_enroll_';
+export const DEVICE_CREDENTIAL_PREFIX = 'bcn_device_';
+
+type SecretPrefix = typeof ENROLLMENT_TOKEN_PREFIX | typeof DEVICE_CREDENTIAL_PREFIX;
 
 export function generateSecret(prefix: SecretPrefix): string {
   return prefix + randomBytes(SECRET_BYTES).toString('base64url');

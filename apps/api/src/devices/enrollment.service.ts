@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { DomainError } from '../http/domain-error.js';
 import { DevicesRepository, type NewDevice } from './devices.repository.js';
-import { generateSecret, hashSecret } from './secrets.js';
+import { DEVICE_CREDENTIAL_PREFIX, generateSecret, hashSecret } from './secrets.js';
 
 export class InvalidEnrollmentTokenError extends DomainError {
   readonly kind = 'unauthenticated';
@@ -28,7 +28,7 @@ export class EnrollmentService {
     enrollmentToken: string,
     device: Omit<NewDevice, 'credentialHash'>,
   ): Promise<EnrollmentResult> {
-    const credential = generateSecret('bcn_device_');
+    const credential = generateSecret(DEVICE_CREDENTIAL_PREFIX);
     const enrolled = await this.devices.enroll(hashSecret(enrollmentToken), {
       ...device,
       credentialHash: hashSecret(credential),

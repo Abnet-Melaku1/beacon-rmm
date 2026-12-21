@@ -5,7 +5,7 @@ import { devices, enrollmentTokens } from '../database/schema.js';
 
 export type NewDevice = Pick<typeof devices.$inferInsert, 'hostname' | 'os' | 'credentialHash'>;
 
-export interface EnrolledDevice {
+export interface DeviceIdentity {
   id: string;
   tenantId: string;
 }
@@ -18,7 +18,7 @@ export class DevicesRepository {
    * Uses up the token and creates the device in one transaction, so a failed insert leaves the
    * token usable. Returns undefined when the token is unknown, expired or already used.
    */
-  async enroll(tokenHash: string, device: NewDevice): Promise<EnrolledDevice | undefined> {
+  async enroll(tokenHash: string, device: NewDevice): Promise<DeviceIdentity | undefined> {
     return this.database.db.transaction(async (tx) => {
       // Check and claim in a single UPDATE: with a separate SELECT, two simultaneous requests
       // could both see an unused token.
@@ -41,5 +41,13 @@ export class DevicesRepository {
         .returning({ id: devices.id, tenantId: devices.tenantId });
       return enrolled;
     });
+  }
+
+  async findByCredentialHash(credentialHash: string): Promise<DeviceIdentity | undefined> {
+    const [device] = await this.database.db
+      .select({ id: devices.id, tenantId: devices.tenantId })
+      .from(devices)
+      .where(eq(devices.credentialHash, credentialHash));
+    return device;
   }
 }

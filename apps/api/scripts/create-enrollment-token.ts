@@ -5,10 +5,10 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import { loadEnv } from '../src/config/env.js';
 import { enrollmentTokens, tenants } from '../src/database/schema.js';
-import { generateSecret, hashSecret } from '../src/devices/secrets.js';
+import { ENROLLMENT_TOKEN_PREFIX, generateSecret, hashSecret } from '../src/devices/secrets.js';
 
 const tenantName = process.argv[2] ?? 'Demo';
-const token = generateSecret('bcn_enroll_');
+const token = generateSecret(ENROLLMENT_TOKEN_PREFIX);
 const pool = new pg.Pool({
   connectionString: loadEnv(process.env).DATABASE_URL,
   connectionTimeoutMillis: 2_000,
