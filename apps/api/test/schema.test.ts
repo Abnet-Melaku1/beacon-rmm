@@ -1,37 +1,24 @@
-import { drizzle } from 'drizzle-orm/node-postgres';
-import { migrate } from 'drizzle-orm/node-postgres/migrator';
+import { randomBytes } from 'node:crypto';
 import pg from 'pg';
-import { GenericContainer, type StartedTestContainer, Wait } from 'testcontainers';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { startMigratedPostgres, type TestPostgres } from './support/postgres.js';
 
 // https://www.postgresql.org/docs/18/errcodes-appendix.html
 const FOREIGN_KEY_VIOLATION = { code: '23503' };
 const CHECK_VIOLATION = { code: '23514' };
 
 describe('database schema', () => {
-  let container: StartedTestContainer;
+  let postgres: TestPostgres;
   let pool: pg.Pool;
 
   beforeAll(async () => {
-    container = await new GenericContainer('timescale/timescaledb:2.32.3-pg18')
-      .withEnvironment({ POSTGRES_PASSWORD: 'test' })
-      .withExposedPorts(5432)
-      .withWaitStrategy(Wait.forLogMessage('database system is ready to accept connections', 2))
-      .start();
-    pool = new pg.Pool({
-      host: container.getHost(),
-      port: container.getMappedPort(5432),
-      user: 'postgres',
-      password: 'test',
-      database: 'postgres',
-    });
-    // The same files production runs, so a broken migration fails here first.
-    await migrate(drizzle(pool), { migrationsFolder: 'migrations' });
+    postgres = await startMigratedPostgres();
+    pool = new pg.Pool({ connectionString: postgres.url });
   });
 
   afterAll(async () => {
     await pool.end();
-    await container.stop();
+    await postgres.stop();
   });
 
   async function insertReturningId(query: string, values: unknown[]): Promise<string> {
@@ -43,12 +30,14 @@ describe('database schema', () => {
 
   const createTenant = () => insertReturningId('INSERT INTO tenants (name) VALUES ($1)', ['Acme']);
 
-  const createDevice = (tenantId: string, os = 'linux', hostname = 'web-01') =>
-    insertReturningId('INSERT INTO devices (tenant_id, hostname, os) VALUES ($1, $2, $3)', [
-      tenantId,
-      hostname,
-      os,
-    ]);
+  const createDevice = (
+    tenantId: string,
+    { os = 'linux', hostname = 'web-01', credentialHash = randomBytes(32).toString('hex') } = {},
+  ) =>
+    insertReturningId(
+      'INSERT INTO devices (tenant_id, hostname, os, credential_hash) VALUES ($1, $2, $3, $4)',
+      [tenantId, hostname, os, credentialHash],
+    );
 
   it('generates UUIDv7 ids', async () => {
     expect(await createTenant()).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
@@ -63,8 +52,16 @@ describe('database schema', () => {
   it('rejects an unsupported operating system and an empty hostname', async () => {
     const tenantId = await createTenant();
 
-    await expect(createDevice(tenantId, 'beos')).rejects.toMatchObject(CHECK_VIOLATION);
-    await expect(createDevice(tenantId, 'linux', '')).rejects.toMatchObject(CHECK_VIOLATION);
+    await expect(createDevice(tenantId, { os: 'beos' })).rejects.toMatchObject(CHECK_VIOLATION);
+    await expect(createDevice(tenantId, { hostname: '' })).rejects.toMatchObject(CHECK_VIOLATION);
+  });
+
+  it('rejects a credential that was not hashed', async () => {
+    const tenantId = await createTenant();
+
+    await expect(
+      createDevice(tenantId, { credentialHash: 'bcn_dev_plaintext' }),
+    ).rejects.toMatchObject(CHECK_VIOLATION);
   });
 
   describe('metrics', () => {

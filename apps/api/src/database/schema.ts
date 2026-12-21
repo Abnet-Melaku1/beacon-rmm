@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   bigint,
   check,
   foreignKey,
@@ -12,6 +13,8 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 
+export const DEVICE_OPERATING_SYSTEMS = ['windows', 'linux', 'darwin'] as const;
+
 // UUIDv7 is time-ordered, so new rows land at the end of the index instead of all over it.
 const uuidv7PrimaryKey = () =>
   uuid()
@@ -19,6 +22,10 @@ const uuidv7PrimaryKey = () =>
     .default(sql`uuidv7()`);
 
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
+
+// SHA-256 in hex. The CHECK also stops a raw secret from being stored here by mistake.
+const secretHash = (name: string) => text(name).notNull().unique();
+const isSha256Hex = (column: AnyPgColumn) => sql`${column} ~ '^[0-9a-f]{64}$'`;
 
 export const tenants = pgTable(
   'tenants',
@@ -39,7 +46,8 @@ export const devices = pgTable(
       .references(() => tenants.id),
     // Not unique: cloned machines and default names make duplicate hostnames normal.
     hostname: text().notNull(),
-    os: text({ enum: ['windows', 'linux', 'darwin'] }).notNull(),
+    os: text({ enum: DEVICE_OPERATING_SYSTEMS }).notNull(),
+    credentialHash: secretHash('credential_hash'),
     createdAt: createdAt(),
   },
   (table) => [
@@ -48,8 +56,25 @@ export const devices = pgTable(
     unique('devices_tenant_id_id_unique').on(table.tenantId, table.id),
     // RFC 1035 limits a full host name to 253 characters.
     check('devices_hostname_length', sql`char_length(${table.hostname}) BETWEEN 1 AND 253`),
+    check('devices_credential_hash_format', isSha256Hex(table.credentialHash)),
     check('devices_os_supported', sql`${table.os} IN ('windows', 'linux', 'darwin')`),
   ],
+);
+
+/** Single-use secrets that let a new device join a tenant. */
+export const enrollmentTokens = pgTable(
+  'enrollment_tokens',
+  {
+    id: uuidv7PrimaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    tokenHash: secretHash('token_hash'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (table) => [check('enrollment_tokens_token_hash_format', isSha256Hex(table.tokenHash))],
 );
 
 // A JS number is exact up to 2^53 bytes (8 PiB), far above any single machine's memory or disk.
