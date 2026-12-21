@@ -66,4 +66,58 @@ describe('database schema', () => {
     await expect(createDevice(tenantId, 'beos')).rejects.toMatchObject(CHECK_VIOLATION);
     await expect(createDevice(tenantId, 'linux', '')).rejects.toMatchObject(CHECK_VIOLATION);
   });
+
+  describe('metrics', () => {
+    const RECEIVED_AT = '2026-01-01T00:00:00Z';
+
+    const insertMetric = (
+      tenantId: string,
+      deviceId: string,
+      { cpu = 12.5, memoryUsed = 4, onConflict = '' } = {},
+    ) =>
+      pool.query(
+        `INSERT INTO metrics (tenant_id, device_id, received_at, cpu_percent, memory_used_bytes,
+           memory_total_bytes, disk_used_bytes, disk_total_bytes)
+         VALUES ($1, $2, $3, $4, $5, 8, 50, 100) ${onConflict}`,
+        [tenantId, deviceId, RECEIVED_AT, cpu, memoryUsed],
+      );
+
+    it('is split into one chunk per day', async () => {
+      const { rows } = await pool.query(
+        `SELECT column_name, time_interval = INTERVAL '1 day' AS is_daily
+         FROM timescaledb_information.dimensions WHERE hypertable_name = 'metrics'`,
+      );
+
+      expect(rows).toEqual([{ column_name: 'received_at', is_daily: true }]);
+    });
+
+    it('stores a redelivered heartbeat only once', async () => {
+      const tenantId = await createTenant();
+      const deviceId = await createDevice(tenantId);
+      const onConflict = 'ON CONFLICT DO NOTHING';
+
+      expect((await insertMetric(tenantId, deviceId, { onConflict })).rowCount).toBe(1);
+      expect((await insertMetric(tenantId, deviceId, { onConflict })).rowCount).toBe(0);
+    });
+
+    it("rejects a metric that pairs one tenant with another tenant's device", async () => {
+      const deviceId = await createDevice(await createTenant());
+      const otherTenantId = await createTenant();
+
+      await expect(insertMetric(otherTenantId, deviceId)).rejects.toMatchObject(
+        FOREIGN_KEY_VIOLATION,
+      );
+    });
+
+    it.each([
+      ['CPU above 100%', { cpu: 100.5 }],
+      ['a CPU value that is not a number', { cpu: Number.NaN }],
+      ['more memory used than installed', { memoryUsed: 9 }],
+    ])('rejects %s', async (_case, values) => {
+      const tenantId = await createTenant();
+      const deviceId = await createDevice(tenantId);
+
+      await expect(insertMetric(tenantId, deviceId, values)).rejects.toMatchObject(CHECK_VIOLATION);
+    });
+  });
 });
