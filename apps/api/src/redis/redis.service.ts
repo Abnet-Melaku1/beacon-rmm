@@ -16,7 +16,9 @@ function createRedisClient(url: string) {
   return createClient({
     url,
     socket: { connectTimeout: CONNECT_TIMEOUT_MS },
-    commandOptions: { timeout: COMMAND_TIMEOUT_MS },
+    // Without rejectInFlight the timeout ignores commands already sent, so a hung Redis would block
+    // callers forever. A timed-out write may still have been applied.
+    commandOptions: { timeout: COMMAND_TIMEOUT_MS, rejectInFlight: true },
     // While disconnected, fail commands immediately instead of buffering them in memory.
     disableOfflineQueue: true,
   });
