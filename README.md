@@ -35,6 +35,9 @@ pnpm --filter api db:migrate
 # run the API in watch mode: http://127.0.0.1:3000/health/ready
 pnpm --filter api dev
 
+# create a demo tenant and print a single-use token for enrolling one device
+pnpm --filter api enrollment-token
+
 # lint, format check and typecheck
 pnpm check
 
