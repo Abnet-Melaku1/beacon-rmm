@@ -4,6 +4,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { hashSecret } from '../src/devices/secrets.js';
+import { testEnv } from './support/env.js';
 import { startMigratedPostgres, type TestPostgres } from './support/postgres.js';
 
 const VALID_DEVICE = { hostname: 'web-01', os: 'linux' };
@@ -15,15 +16,7 @@ describe('POST /v1/enrollments', () => {
   let tenantId: string;
 
   async function startApp(): Promise<NestFastifyApplication> {
-    const newApp = await createApp({
-      NODE_ENV: 'test',
-      HOST: '127.0.0.1',
-      PORT: 3000,
-      LOG_LEVEL: 'fatal',
-      DATABASE_URL: postgres.url,
-      // Enrollment must work without Redis; nothing listens on this port.
-      REDIS_URL: 'redis://127.0.0.1:1',
-    });
+    const newApp = await createApp(testEnv({ DATABASE_URL: postgres.url }));
     await newApp.init();
     return newApp;
   }
