@@ -2,6 +2,7 @@ import { type DynamicModule, Module } from '@nestjs/common';
 import { LoggerModule } from 'nestjs-pino';
 import { ConfigModule } from './config/config.module.js';
 import type { Env } from './config/env.js';
+import { DevicesModule } from './devices/devices.module.js';
 import { HealthModule } from './health/health.module.js';
 import { HttpModule } from './http/http.module.js';
 
@@ -21,6 +22,7 @@ export class AppModule {
         }),
         HttpModule,
         HealthModule,
+        DevicesModule,
       ],
     };
   }

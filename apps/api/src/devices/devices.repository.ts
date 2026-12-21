@@ -1,0 +1,45 @@
+import { Injectable } from '@nestjs/common';
+import { and, eq, gt, isNull, sql } from 'drizzle-orm';
+import { DatabaseService } from '../database/database.service.js';
+import { devices, enrollmentTokens } from '../database/schema.js';
+
+export type NewDevice = Pick<typeof devices.$inferInsert, 'hostname' | 'os' | 'credentialHash'>;
+
+export interface EnrolledDevice {
+  id: string;
+  tenantId: string;
+}
+
+@Injectable()
+export class DevicesRepository {
+  constructor(private readonly database: DatabaseService) {}
+
+  /**
+   * Uses up the token and creates the device in one transaction, so a failed insert leaves the
+   * token usable. Returns undefined when the token is unknown, expired or already used.
+   */
+  async enroll(tokenHash: string, device: NewDevice): Promise<EnrolledDevice | undefined> {
+    return this.database.db.transaction(async (tx) => {
+      // Check and claim in a single UPDATE: with a separate SELECT, two simultaneous requests
+      // could both see an unused token.
+      const [token] = await tx
+        .update(enrollmentTokens)
+        .set({ usedAt: sql`now()` })
+        .where(
+          and(
+            eq(enrollmentTokens.tokenHash, tokenHash),
+            isNull(enrollmentTokens.usedAt),
+            gt(enrollmentTokens.expiresAt, sql`now()`),
+          ),
+        )
+        .returning({ tenantId: enrollmentTokens.tenantId });
+      if (token === undefined) return undefined;
+
+      const [enrolled] = await tx
+        .insert(devices)
+        .values({ ...device, tenantId: token.tenantId })
+        .returning({ id: devices.id, tenantId: devices.tenantId });
+      return enrolled;
+    });
+  }
+}
