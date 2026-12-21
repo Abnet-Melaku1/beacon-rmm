@@ -1,4 +1,5 @@
-import { Body, Controller, Header, Headers, Post } from '@nestjs/common';
+import { Body, Controller, Header, Headers, Post, UseGuards } from '@nestjs/common';
+import { ThrottlerGuard } from '@nestjs/throttler';
 import { z } from 'zod';
 import { DEVICE_OPERATING_SYSTEMS } from '../database/schema.js';
 import {
@@ -18,6 +19,7 @@ const enrollmentSchema = z.object({
 });
 
 @Controller('v1/enrollments')
+@UseGuards(ThrottlerGuard)
 export class EnrollmentController {
   constructor(private readonly enrollment: EnrollmentService) {}
 

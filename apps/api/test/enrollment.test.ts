@@ -14,12 +14,8 @@ describe('POST /v1/enrollments', () => {
   let app: NestFastifyApplication;
   let tenantId: string;
 
-  beforeAll(async () => {
-    postgres = await startMigratedPostgres();
-    pool = new pg.Pool({ connectionString: postgres.url });
-    tenantId = randomUUID();
-    await pool.query('INSERT INTO tenants (id, name) VALUES ($1, $2)', [tenantId, 'Acme']);
-    app = await createApp({
+  async function startApp(): Promise<NestFastifyApplication> {
+    const newApp = await createApp({
       NODE_ENV: 'test',
       HOST: '127.0.0.1',
       PORT: 3000,
@@ -28,7 +24,16 @@ describe('POST /v1/enrollments', () => {
       // Enrollment must work without Redis; nothing listens on this port.
       REDIS_URL: 'redis://127.0.0.1:1',
     });
-    await app.init();
+    await newApp.init();
+    return newApp;
+  }
+
+  beforeAll(async () => {
+    postgres = await startMigratedPostgres();
+    pool = new pg.Pool({ connectionString: postgres.url });
+    tenantId = randomUUID();
+    await pool.query('INSERT INTO tenants (id, name) VALUES ($1, $2)', [tenantId, 'Acme']);
+    app = await startApp();
   });
 
   afterAll(async () => {
@@ -122,5 +127,19 @@ describe('POST /v1/enrollments', () => {
 
     expect((await enroll(token, payload)).statusCode).toBe(422);
     expect((await enroll(token)).statusCode).toBe(201);
+  });
+
+  it('limits requests from one address to 60 per minute', async () => {
+    // Its own app, because the counters live in memory and would affect the other tests.
+    const limitedApp = await startApp();
+    const statusCodes: number[] = [];
+    for (let request = 1; request <= 61; request++) {
+      const response = await limitedApp.inject({ method: 'POST', url: '/v1/enrollments' });
+      statusCodes.push(response.statusCode);
+    }
+    await limitedApp.close();
+
+    expect(statusCodes.slice(0, 60)).not.toContain(429);
+    expect(statusCodes[60]).toBe(429);
   });
 });
