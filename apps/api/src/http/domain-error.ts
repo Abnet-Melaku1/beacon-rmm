@@ -1,4 +1,5 @@
-export type DomainErrorKind = 'unauthenticated' | 'forbidden' | 'not_found' | 'conflict';
+export type DomainErrorKind =
+  'unauthenticated' | 'forbidden' | 'not_found' | 'conflict' | 'unavailable';
 
 /**
  * An expected failure of a business rule. Services throw these without knowing about HTTP; the

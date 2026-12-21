@@ -4,6 +4,7 @@ import { ConfigModule } from './config/config.module.js';
 import type { Env } from './config/env.js';
 import { DevicesModule } from './devices/devices.module.js';
 import { HealthModule } from './health/health.module.js';
+import { HeartbeatsModule } from './heartbeats/heartbeats.module.js';
 import { HttpModule } from './http/http.module.js';
 
 @Module({})
@@ -23,6 +24,7 @@ export class AppModule {
         HttpModule,
         HealthModule,
         DevicesModule,
+        HeartbeatsModule,
       ],
     };
   }

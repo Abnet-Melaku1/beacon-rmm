@@ -48,6 +48,10 @@ export class RedisService implements OnModuleInit, OnApplicationShutdown {
     await this.client.ping();
   }
 
+  async appendToStream(stream: string, message: Record<string, string>): Promise<void> {
+    await this.client.xAdd(stream, '*', message);
+  }
+
   onApplicationShutdown(): void {
     this.client.destroy();
   }
