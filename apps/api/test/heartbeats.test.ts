@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { createApp } from '../src/app.js';
 import { hashSecret } from '../src/devices/secrets.js';
 import { HEARTBEAT_STREAM } from '../src/heartbeats/heartbeat-message.js';
+import type { Clock } from '../src/time/clock.js';
 import { testEnv } from './support/env.js';
 import { startMigratedPostgres, type TestPostgres } from './support/postgres.js';
 import { startRedis, type TestRedis } from './support/redis.js';
@@ -23,6 +24,8 @@ interface TestDevice {
 }
 
 describe('POST /v1/heartbeats', () => {
+  const currentTime = new Date('2026-01-01T12:00:00.000Z');
+  const clock: Clock = { now: () => currentTime };
   let postgres: TestPostgres;
   let redis: TestRedis;
   let pool: pg.Pool;
@@ -35,7 +38,7 @@ describe('POST /v1/heartbeats', () => {
     pool = new pg.Pool({ connectionString: postgres.url });
     redisClient = createClient({ url: redis.url });
     await redisClient.connect();
-    app = await createApp(testEnv({ DATABASE_URL: postgres.url, REDIS_URL: redis.url }));
+    app = await createApp(testEnv({ DATABASE_URL: postgres.url, REDIS_URL: redis.url }), clock);
     await app.init();
     // Redis connects in the background.
     await vi.waitFor(async () => {
@@ -84,7 +87,6 @@ describe('POST /v1/heartbeats', () => {
   };
 
   it('queues the heartbeat with the identity and time set by the server', async () => {
-    const before = Date.now();
     const response = await send(device.credential, {
       ...HEARTBEAT,
       // A compromised agent must not be able to write into another tenant or change history.
@@ -92,7 +94,6 @@ describe('POST /v1/heartbeats', () => {
       deviceId: randomUUID(),
       receivedAt: '2000-01-01T00:00:00.000Z',
     });
-    const after = Date.now();
 
     expect(response.statusCode).toBe(202);
     expect(response.body).toBe('');
@@ -102,12 +103,9 @@ describe('POST /v1/heartbeats', () => {
         ...HEARTBEAT,
         tenantId: device.tenantId,
         deviceId: device.id,
-        receivedAt: expect.any(String) as string,
+        receivedAt: clock.now().toISOString(),
       },
     ]);
-    const receivedAt = Date.parse((messages as [{ receivedAt: string }])[0].receivedAt);
-    expect(receivedAt).toBeGreaterThanOrEqual(before);
-    expect(receivedAt).toBeLessThanOrEqual(after);
   });
 
   it.each([
