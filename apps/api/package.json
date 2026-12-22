@@ -7,6 +7,8 @@
     "dev": "nest start --watch --env-file .env",
     "build": "nest build",
     "start": "node dist/main.js",
+    "dev:worker": "nest start --watch --env-file .env --entryFile worker",
+    "start:worker": "node dist/worker.js",
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
