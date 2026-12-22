@@ -6,6 +6,7 @@ import { HealthModule } from './health/health.module.js';
 import { HeartbeatsModule } from './heartbeats/heartbeats.module.js';
 import { HttpModule } from './http/http.module.js';
 import { createLoggerModule } from './logging/logger.module.js';
+import { PresenceModule } from './presence/presence.module.js';
 import { type Clock, ClockModule } from './time/clock.js';
 
 @Module({})
@@ -21,6 +22,7 @@ export class AppModule {
         HealthModule,
         DevicesModule,
         HeartbeatsModule,
+        PresenceModule,
       ],
     };
   }

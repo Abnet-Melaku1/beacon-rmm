@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { createApp } from '../src/app.js';
 import { hashSecret } from '../src/devices/secrets.js';
 import { HEARTBEAT_STREAM } from '../src/heartbeats/heartbeat-message.js';
+import { PresenceService } from '../src/presence/presence.service.js';
 import type { Clock } from '../src/time/clock.js';
 import { testEnv } from './support/env.js';
 import { startMigratedPostgres, type TestPostgres } from './support/postgres.js';
@@ -24,8 +25,11 @@ interface TestDevice {
 }
 
 describe('POST /v1/heartbeats', () => {
-  const currentTime = new Date('2026-01-01T12:00:00.000Z');
+  let currentTime = new Date('2026-01-01T12:00:00.000Z');
   const clock: Clock = { now: () => currentTime };
+  const advanceClock = (ms: number) => {
+    currentTime = new Date(currentTime.getTime() + ms);
+  };
   let postgres: TestPostgres;
   let redis: TestRedis;
   let pool: pg.Pool;
@@ -80,6 +84,9 @@ describe('POST /v1/heartbeats', () => {
       headers: credential === undefined ? {} : { authorization: `Bearer ${credential}` },
       payload,
     });
+
+  const presenceOf = async ({ tenantId, id }: TestDevice) =>
+    (await app.get(PresenceService).getPresence(tenantId, [id])).get(id);
 
   const queuedMessages = async (): Promise<unknown[]> => {
     const entries = await redisClient.xRange(HEARTBEAT_STREAM, '-', '+');
@@ -148,6 +155,37 @@ describe('POST /v1/heartbeats', () => {
     expect(refused.json()).toMatchObject({ detail: 'Heartbeats cannot be accepted right now' });
     expect((await send(device.credential)).statusCode).toBe(202);
     expect(await queuedMessages()).toHaveLength(1);
+  });
+
+  it('does not mark a device as seen when Redis is too full to queue its heartbeat', async () => {
+    await redisClient.configSet('maxmemory', '1');
+    await send(device.credential);
+    await redisClient.configSet('maxmemory', '0');
+
+    expect(await presenceOf(device)).toEqual({ isOnline: false, lastSeenAt: null });
+  });
+
+  describe('presence', () => {
+    it('shows a device as online until 30 s after its last heartbeat', async () => {
+      const sentAt = clock.now();
+      await send(device.credential);
+
+      advanceClock(30_000);
+      expect(await presenceOf(device)).toEqual({ isOnline: true, lastSeenAt: sentAt });
+      advanceClock(1);
+      expect(await presenceOf(device)).toEqual({ isOnline: false, lastSeenAt: sentAt });
+    });
+
+    it("never reports another tenant's device as seen", async () => {
+      await send(device.credential);
+      const otherTenant = await createDevice();
+
+      const presence = await app
+        .get(PresenceService)
+        .getPresence(otherTenant.tenantId, [device.id]);
+
+      expect(presence.get(device.id)).toEqual({ isOnline: false, lastSeenAt: null });
+    });
   });
 
   it('limits each device separately, even behind one address', async () => {

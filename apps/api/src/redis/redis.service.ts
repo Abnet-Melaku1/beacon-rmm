@@ -49,8 +49,17 @@ export class RedisService implements OnModuleInit, OnApplicationShutdown {
     await this.client.ping();
   }
 
-  async appendToStream(stream: string, message: Record<string, string>): Promise<void> {
-    await this.client.xAdd(stream, '*', message);
+  /**
+   * Commands queued on it run together with EXEC. If Redis refuses one while queueing (e.g. out of
+   * memory), none run. A command failing while running (e.g. wrong key type) does NOT undo the others.
+   */
+  transaction() {
+    return this.client.multi();
+  }
+
+  /** The score of each member, or null where the member doesn't exist. */
+  scoresOf(key: string, members: string[]): Promise<(number | null)[]> {
+    return this.client.zmScore(key, members);
   }
 
   onApplicationShutdown(): void {
