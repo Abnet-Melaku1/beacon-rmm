@@ -35,6 +35,9 @@ pnpm --filter api db:migrate
 # run the API in watch mode: http://127.0.0.1:3000/health/ready
 pnpm --filter api dev
 
+# in a second terminal: run the worker that moves heartbeats from Redis to Postgres
+pnpm --filter api dev:worker
+
 # create a demo tenant and print a single-use token for enrolling one device
 pnpm --filter api enrollment-token
 
