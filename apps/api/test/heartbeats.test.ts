@@ -5,7 +5,7 @@ import { createClient } from 'redis';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { hashSecret } from '../src/devices/secrets.js';
-import { HEARTBEAT_STREAM } from '../src/heartbeats/heartbeat.queue.js';
+import { HEARTBEAT_STREAM } from '../src/heartbeats/heartbeat-message.js';
 import { testEnv } from './support/env.js';
 import { startMigratedPostgres, type TestPostgres } from './support/postgres.js';
 import { startRedis, type TestRedis } from './support/redis.js';

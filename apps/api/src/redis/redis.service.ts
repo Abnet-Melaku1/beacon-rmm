@@ -10,15 +10,16 @@ import { ENV } from '../config/config.module.js';
 import type { Env } from '../config/env.js';
 
 const CONNECT_TIMEOUT_MS = 2_000;
-const COMMAND_TIMEOUT_MS = 2_000;
+export const COMMAND_TIMEOUT_MS = 2_000;
 
-function createRedisClient(url: string) {
+/** `commandTimeoutMs` must be longer than any BLOCK used on the client. */
+export function createRedisClient(url: string, commandTimeoutMs = COMMAND_TIMEOUT_MS) {
   return createClient({
     url,
     socket: { connectTimeout: CONNECT_TIMEOUT_MS },
     // Without rejectInFlight the timeout ignores commands already sent, so a hung Redis would block
     // callers forever. A timed-out write may still have been applied.
-    commandOptions: { timeout: COMMAND_TIMEOUT_MS, rejectInFlight: true },
+    commandOptions: { timeout: commandTimeoutMs, rejectInFlight: true },
     // While disconnected, fail commands immediately instead of buffering them in memory.
     disableOfflineQueue: true,
   });

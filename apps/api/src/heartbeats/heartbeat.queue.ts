@@ -1,17 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { DomainError } from '../http/domain-error.js';
 import { RedisService } from '../redis/redis.service.js';
-import type { Heartbeat } from './heartbeat.schema.js';
-
-export const HEARTBEAT_STREAM = 'heartbeats';
-
-/** What the ingestion worker reads from the stream. */
-export interface HeartbeatMessage extends Heartbeat {
-  tenantId: string;
-  deviceId: string;
-  /** Set here, once: redelivery must keep the same time, or the metric would be stored twice. */
-  receivedAt: string;
-}
+import {
+  HEARTBEAT_MESSAGE_FIELD,
+  HEARTBEAT_STREAM,
+  type HeartbeatMessage,
+} from './heartbeat-message.js';
 
 export class HeartbeatQueueUnavailableError extends DomainError {
   readonly kind = 'unavailable';
@@ -32,7 +26,9 @@ export class HeartbeatQueue {
    */
   async enqueue(message: HeartbeatMessage): Promise<void> {
     try {
-      await this.redis.appendToStream(HEARTBEAT_STREAM, { data: JSON.stringify(message) });
+      await this.redis.appendToStream(HEARTBEAT_STREAM, {
+        [HEARTBEAT_MESSAGE_FIELD]: JSON.stringify(message),
+      });
     } catch (error) {
       throw new HeartbeatQueueUnavailableError(error);
     }
