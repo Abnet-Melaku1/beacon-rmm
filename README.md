@@ -17,6 +17,7 @@ NestJS (Fastify) · PostgreSQL + TimescaleDB · Redis · Go agent · React + Vit
 - Node.js 26 (see `.nvmrc`)
 - pnpm 10 (version pinned in `package.json`)
 - Docker with Compose
+- Go 1.27 (for the agent)
 
 ## Getting started
 
@@ -41,11 +42,19 @@ pnpm --filter api dev:worker
 # create a demo tenant and print a single-use token for enrolling one device
 pnpm --filter api enrollment-token
 
+# enroll this machine with that token, then send a heartbeat every 10 s (Ctrl+C stops it)
+cd agent
+go run ./cmd/agent enroll -server http://127.0.0.1:3000 -token bcn_enroll_...
+go run ./cmd/agent run
+
 # lint, format check and typecheck
 pnpm check
 
 # unit and integration tests (integration tests start their own containers)
 pnpm test
+
+# agent tests
+cd agent && go test ./...
 ```
 
 ## Results
