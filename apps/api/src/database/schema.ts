@@ -4,6 +4,7 @@ import {
   bigint,
   check,
   foreignKey,
+  index,
   pgTable,
   primaryKey,
   real,
@@ -14,6 +15,10 @@ import {
 } from 'drizzle-orm/pg-core';
 
 export const DEVICE_OPERATING_SYSTEMS = ['windows', 'linux', 'darwin'] as const;
+
+/** From most to least privileged; each role can do everything the roles after it can. */
+export const USER_ROLES = ['owner', 'admin', 'technician', 'viewer'] as const;
+export type UserRole = (typeof USER_ROLES)[number];
 
 // UUIDv7 is time-ordered, so new rows land at the end of the index instead of all over it.
 const uuidv7PrimaryKey = () =>
@@ -75,6 +80,53 @@ export const enrollmentTokens = pgTable(
     createdAt: createdAt(),
   },
   (table) => [check('enrollment_tokens_token_hash_format', isSha256Hex(table.tokenHash))],
+);
+
+export const users = pgTable(
+  'users',
+  {
+    id: uuidv7PrimaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    // Unique across tenants, so login needs only an email. Stored lowercased, see the CHECK.
+    email: text('email').notNull().unique(),
+    // PHC string, e.g. $argon2id$v=19$m=19456,t=2,p=1$<salt>$<hash>
+    passwordHash: text('password_hash').notNull(),
+    role: text('role', { enum: USER_ROLES }).notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    check('users_email_lowercase', sql`${table.email} = lower(${table.email})`),
+    check('users_email_length', sql`char_length(${table.email}) BETWEEN 3 AND 254`),
+    check('users_password_hash_format', sql`${table.passwordHash} LIKE '$argon2id$%'`),
+    check('users_role_known', sql`${table.role} IN ('owner', 'admin', 'technician', 'viewer')`),
+  ],
+);
+
+/**
+ * Each login starts a family; every refresh uses up one token and adds the next. A used token
+ * presented again means someone kept a copy, so the whole family is revoked.
+ */
+export const refreshTokens = pgTable(
+  'refresh_tokens',
+  {
+    id: uuidv7PrimaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    familyId: uuid('family_id').notNull(),
+    tokenHash: secretHash('token_hash'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    check('refresh_tokens_token_hash_format', isSha256Hex(table.tokenHash)),
+    // Revoking a family looks tokens up by family.
+    index('refresh_tokens_family_id_idx').on(table.familyId),
+  ],
 );
 
 // A JS number is exact up to 2^53 bytes (8 PiB), far above any single machine's memory or disk.

@@ -117,4 +117,35 @@ describe('database schema', () => {
       await expect(insertMetric(tenantId, deviceId, values)).rejects.toMatchObject(CHECK_VIOLATION);
     });
   });
+
+  describe('users', () => {
+    const PASSWORD_HASH = '$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$aGFzaA';
+
+    const createUser = async (overrides: { email?: string; role?: string; hash?: string } = {}) =>
+      insertReturningId(
+        'INSERT INTO users (tenant_id, email, password_hash, role) VALUES ($1, $2, $3, $4)',
+        [
+          await createTenant(),
+          overrides.email ?? `${randomBytes(4).toString('hex')}@example.com`,
+          overrides.hash ?? PASSWORD_HASH,
+          overrides.role ?? 'viewer',
+        ],
+      );
+
+    it('allows an email only once, across all tenants', async () => {
+      await createUser({ email: 'ada@example.com' });
+
+      await expect(createUser({ email: 'ada@example.com' })).rejects.toMatchObject({
+        code: '23505',
+      });
+    });
+
+    it.each([
+      ['an email with capitals', { email: 'Ada@Example.com' }],
+      ['an unknown role', { role: 'superuser' }],
+      ['a password that is not an argon2id hash', { hash: 'hunter2' }],
+    ])('rejects %s', async (_case, overrides) => {
+      await expect(createUser(overrides)).rejects.toMatchObject(CHECK_VIOLATION);
+    });
+  });
 });

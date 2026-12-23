@@ -29,6 +29,13 @@
       "when": 1797883137147,
       "tag": "0003_add_device_enrollment",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798011407881,
+      "tag": "0004_add_users_and_refresh_tokens",
+      "breakpoints": true
     }
   ]
 }
