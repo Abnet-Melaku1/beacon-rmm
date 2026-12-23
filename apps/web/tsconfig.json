@@ -1,0 +1,5 @@
+{
+  "//": "Two programs: the app runs in the browser, vite.config.ts runs in Node. Each gets only its own types.",
+  "files": [],
+  "references": [{ "path": "./tsconfig.app.json" }, { "path": "./tsconfig.node.json" }]
+}

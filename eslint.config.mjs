@@ -1,6 +1,7 @@
 import eslint from '@eslint/js';
 import { defineConfig } from 'eslint/config';
 import prettier from 'eslint-config-prettier';
+import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 
 export default defineConfig(
@@ -27,6 +28,9 @@ export default defineConfig(
       'no-console': 'error', // use the pino logger instead
     },
   },
+
+  // Rules of hooks: a hook called conditionally or in a loop breaks React's state silently.
+  { files: ['apps/web/**/*.{ts,tsx}'], extends: [reactHooks.configs.flat['recommended-latest']] },
 
   // Plain JS config files aren't part of any tsconfig, so type-aware rules can't run on them.
   { files: ['**/*.{js,mjs,cjs}'], extends: [tseslint.configs.disableTypeChecked] },

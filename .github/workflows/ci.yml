@@ -35,6 +35,7 @@ jobs:
       # Integration tests start Postgres and Redis through the runner's Docker.
       - run: pnpm test
       - run: pnpm --filter api build
+      - run: pnpm --filter @beacon/web build
 
   # Separate job: a newly published advisory shouldn't hide whether the code itself works.
   audit:
