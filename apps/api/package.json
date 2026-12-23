@@ -13,6 +13,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "enrollment-token": "tsx --env-file=.env scripts/create-enrollment-token.ts",
+    "create-user": "tsx --env-file=.env scripts/create-user.ts",
     "test": "vitest run"
   },
   "dependencies": {
