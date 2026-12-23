@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -26,6 +27,8 @@ var ErrUnauthorized = errors.New("server refused the credentials")
 type StatusError struct {
 	StatusCode int
 	Detail     string
+	// RetryAfter is the server's Retry-After header in seconds, or 0 if it didn't send one.
+	RetryAfter time.Duration
 }
 
 func (e *StatusError) Error() string {
@@ -120,7 +123,11 @@ func (c *Client) post(ctx context.Context, path, bearer string, body, result any
 	case response.StatusCode == http.StatusUnauthorized:
 		return ErrUnauthorized
 	case response.StatusCode < 200 || response.StatusCode > 299:
-		return &StatusError{StatusCode: response.StatusCode, Detail: problemDetail(answer)}
+		return &StatusError{
+			StatusCode: response.StatusCode,
+			Detail:     problemDetail(answer),
+			RetryAfter: parseRetryAfter(response.Header.Get("Retry-After")),
+		}
 	case result == nil:
 		return nil
 	}
@@ -140,4 +147,37 @@ func problemDetail(body []byte) string {
 		return "no details"
 	}
 	return strings.TrimSpace(problem.Title + " " + problem.Detail)
+}
+
+// IsRetryable reports whether trying again later may succeed: network failures, timeouts, server
+// errors and rate limits. Refused credentials and invalid requests fail the same way every time.
+func IsRetryable(err error) bool {
+	if err == nil || errors.Is(err, ErrUnauthorized) {
+		return false
+	}
+	var statusErr *StatusError
+	if !errors.As(err, &statusErr) {
+		return true // no answer at all: connection refused, DNS, timeout
+	}
+	code := statusErr.StatusCode
+	return code >= 500 || code == http.StatusTooManyRequests || code == http.StatusRequestTimeout
+}
+
+// RetryAfter returns how long the server asked us to wait, or 0.
+func RetryAfter(err error) time.Duration {
+	var statusErr *StatusError
+	if errors.As(err, &statusErr) {
+		return statusErr.RetryAfter
+	}
+	return 0
+}
+
+// parseRetryAfter accepts the seconds form only. The HTTP-date form is valid too, but would depend
+// on the agent's clock being right.
+func parseRetryAfter(header string) time.Duration {
+	seconds, err := strconv.Atoi(strings.TrimSpace(header))
+	if err != nil || seconds <= 0 {
+		return 0
+	}
+	return time.Duration(seconds) * time.Second
 }

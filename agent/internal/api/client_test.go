@@ -3,10 +3,12 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 type recordedRequest struct {
@@ -15,7 +17,7 @@ type recordedRequest struct {
 }
 
 // startServer answers every request with status and body, and records the last request.
-func startServer(t *testing.T, status int, body string) (*Client, *recordedRequest) {
+func startServer(t *testing.T, status int, body string, headers ...string) (*Client, *recordedRequest) {
 	t.Helper()
 	recorded := &recordedRequest{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -23,6 +25,9 @@ func startServer(t *testing.T, status int, body string) (*Client, *recordedReque
 		_ = json.Unmarshal(raw, &recorded.body)
 		recorded.method, recorded.path = r.Method, r.URL.Path
 		recorded.authorization, recorded.contentType = r.Header.Get("Authorization"), r.Header.Get("Content-Type")
+		for i := 0; i+1 < len(headers); i += 2 {
+			w.Header().Set(headers[i], headers[i+1])
+		}
 		w.WriteHeader(status)
 		_, _ = io.WriteString(w, body)
 	}))
@@ -100,5 +105,36 @@ func TestEnrollRejectsAnIncompleteAnswer(t *testing.T) {
 
 	if _, err := client.Enroll(t.Context(), "bcn_enroll_x", Device{}); err == nil {
 		t.Error("Enroll succeeded without a credential")
+	}
+}
+
+func TestReadsTheRetryAfterHeader(t *testing.T) {
+	client, _ := startServer(t, http.StatusTooManyRequests, "", "Retry-After", "30")
+
+	err := client.SendHeartbeat(t.Context(), "bcn_device_x", Heartbeat{})
+
+	if got := RetryAfter(err); got != 30*time.Second {
+		t.Errorf("RetryAfter = %v, want 30s", got)
+	}
+}
+
+func TestIsRetryable(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"no answer", errors.New("connection refused"), true},
+		{"server error", &StatusError{StatusCode: 503}, true},
+		{"rate limited", &StatusError{StatusCode: 429}, true},
+		{"request timeout", &StatusError{StatusCode: 408}, true},
+		{"refused credential", fmt.Errorf("send heartbeat: %w", ErrUnauthorized), false},
+		{"invalid request", &StatusError{StatusCode: 422}, false},
+		{"no error", nil, false},
+	}
+	for _, c := range cases {
+		if got := IsRetryable(c.err); got != c.want {
+			t.Errorf("%s: IsRetryable = %v, want %v", c.name, got, c.want)
+		}
 	}
 }
