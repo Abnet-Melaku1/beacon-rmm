@@ -100,7 +100,7 @@ func runAgent(ctx context.Context, statePath string, log *slog.Logger) error {
 	log = log.With("deviceId", saved.DeviceID)
 	log.Info("starting", "server", saved.ServerURL, "version", version)
 	sender := credentialSender{client: api.NewClient(saved.ServerURL, version), credential: saved.Credential}
-	agent.Run(ctx, agent.HeartbeatInterval, collector, sender, log)
+	agent.New(agent.DefaultConfig(), collector, sender, log).Run(ctx)
 	return nil
 }
 
