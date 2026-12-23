@@ -1,3 +1,4 @@
+import fastifyCookie from '@fastify/cookie';
 import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Logger } from 'nestjs-pino';
@@ -15,6 +16,8 @@ export async function createApp(env: Env, clock?: Clock): Promise<NestFastifyApp
     { bufferLogs: true },
   );
   app.useLogger(app.get(Logger));
+  // Unsigned: the refresh token is itself a random secret, checked against the database.
+  await app.register(fastifyCookie);
   app.enableShutdownHooks();
   return app;
 }

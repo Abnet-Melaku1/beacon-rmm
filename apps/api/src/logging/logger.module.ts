@@ -7,7 +7,7 @@ export function createLoggerModule(env: Env): DynamicModule {
     pinoHttp: {
       level: env.LOG_LEVEL,
       // Credentials must never reach the logs.
-      redact: ['req.headers.authorization', 'req.headers.cookie'],
+      redact: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]'],
     },
   });
 }
