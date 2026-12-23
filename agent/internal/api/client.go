@@ -1,0 +1,143 @@
+// Package api talks to the Beacon server. The agent always dials out; the server never connects in.
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+const (
+	requestTimeout = 10 * time.Second
+	// The server's answers are small. Never read an unbounded body from the network.
+	maxResponseBytes = 64 << 10
+)
+
+// ErrUnauthorized means the server refused the token or credential. Retrying won't help.
+var ErrUnauthorized = errors.New("server refused the credentials")
+
+// StatusError is any other non-success answer.
+type StatusError struct {
+	StatusCode int
+	Detail     string
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("server answered %d: %s", e.StatusCode, e.Detail)
+}
+
+// Usage is used and total capacity in bytes.
+type Usage struct {
+	UsedBytes  uint64 `json:"usedBytes"`
+	TotalBytes uint64 `json:"totalBytes"`
+}
+
+// Heartbeat is the body of POST /v1/heartbeats.
+type Heartbeat struct {
+	CPUPercent float64 `json:"cpuPercent"`
+	Memory     Usage   `json:"memory"`
+	Disk       Usage   `json:"disk"`
+}
+
+// Device describes the machine at enrollment.
+type Device struct {
+	Hostname string `json:"hostname"`
+	OS       string `json:"os"`
+}
+
+// Enrollment is the server's answer to a successful enrollment.
+type Enrollment struct {
+	DeviceID   string `json:"deviceId"`
+	Credential string `json:"credential"`
+}
+
+// Client sends requests to one server.
+type Client struct {
+	baseURL   string
+	userAgent string
+	http      *http.Client
+}
+
+// NewClient returns a client for the server at baseURL, e.g. "https://beacon.example.com".
+func NewClient(baseURL, version string) *Client {
+	return &Client{
+		baseURL:   strings.TrimRight(baseURL, "/"),
+		userAgent: "beacon-agent/" + version,
+		http:      &http.Client{Timeout: requestTimeout},
+	}
+}
+
+// Enroll trades a single-use enrollment token for this device's credential.
+func (c *Client) Enroll(ctx context.Context, token string, device Device) (Enrollment, error) {
+	var enrollment Enrollment
+	if err := c.post(ctx, "/v1/enrollments", token, device, &enrollment); err != nil {
+		return Enrollment{}, fmt.Errorf("enroll: %w", err)
+	}
+	if enrollment.DeviceID == "" || enrollment.Credential == "" {
+		return Enrollment{}, errors.New("enroll: server answer is missing the device id or credential")
+	}
+	return enrollment, nil
+}
+
+// SendHeartbeat reports one reading.
+func (c *Client) SendHeartbeat(ctx context.Context, credential string, heartbeat Heartbeat) error {
+	if err := c.post(ctx, "/v1/heartbeats", credential, heartbeat, nil); err != nil {
+		return fmt.Errorf("send heartbeat: %w", err)
+	}
+	return nil
+}
+
+func (c *Client) post(ctx context.Context, path, bearer string, body, result any) error {
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return fmt.Errorf("encode request: %w", err)
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, bytes.NewReader(payload))
+	if err != nil {
+		return fmt.Errorf("build request: %w", err)
+	}
+	request.Header.Set("Authorization", "Bearer "+bearer)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("User-Agent", c.userAgent)
+
+	response, err := c.http.Do(request)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	answer, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes))
+	if err != nil {
+		return fmt.Errorf("read response: %w", err)
+	}
+
+	switch {
+	case response.StatusCode == http.StatusUnauthorized:
+		return ErrUnauthorized
+	case response.StatusCode < 200 || response.StatusCode > 299:
+		return &StatusError{StatusCode: response.StatusCode, Detail: problemDetail(answer)}
+	case result == nil:
+		return nil
+	}
+	if err := json.Unmarshal(answer, result); err != nil {
+		return fmt.Errorf("decode response: %w", err)
+	}
+	return nil
+}
+
+// problemDetail extracts the human-readable part of an RFC 9457 error, if there is one.
+func problemDetail(body []byte) string {
+	var problem struct {
+		Title  string `json:"title"`
+		Detail string `json:"detail"`
+	}
+	if json.Unmarshal(body, &problem) != nil || (problem.Title == "" && problem.Detail == "") {
+		return "no details"
+	}
+	return strings.TrimSpace(problem.Title + " " + problem.Detail)
+}
