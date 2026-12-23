@@ -7,6 +7,8 @@ const envSchema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
+  // HS256 key for access tokens. 32+ characters; generate with: openssl rand -base64 48
+  JWT_SECRET: z.string().min(32),
 });
 
 export type Env = Readonly<z.infer<typeof envSchema>>;

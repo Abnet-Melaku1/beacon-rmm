@@ -9,6 +9,7 @@ export function testEnv(overrides: Partial<Env>): Env {
     LOG_LEVEL: 'fatal',
     DATABASE_URL: 'postgres://127.0.0.1:1/none',
     REDIS_URL: 'redis://127.0.0.1:1',
+    JWT_SECRET: 'test-only-secret-that-is-long-enough-0123456789',
     ...overrides,
   };
 }

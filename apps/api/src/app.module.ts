@@ -4,10 +4,12 @@ import type { Env } from './config/env.js';
 import { DevicesModule } from './devices/devices.module.js';
 import { HealthModule } from './health/health.module.js';
 import { HeartbeatsModule } from './heartbeats/heartbeats.module.js';
+import { AuthModule } from './auth/auth.module.js';
 import { HttpModule } from './http/http.module.js';
 import { createLoggerModule } from './logging/logger.module.js';
 import { PresenceModule } from './presence/presence.module.js';
 import { type Clock, ClockModule } from './time/clock.js';
+import { UsersModule } from './users/users.module.js';
 
 @Module({})
 export class AppModule {
@@ -23,6 +25,8 @@ export class AppModule {
         DevicesModule,
         HeartbeatsModule,
         PresenceModule,
+        AuthModule,
+        UsersModule,
       ],
     };
   }

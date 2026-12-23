@@ -5,6 +5,7 @@ const validEnv = {
   NODE_ENV: 'test',
   DATABASE_URL: 'postgres://user:pass@localhost:5432/db',
   REDIS_URL: 'redis://localhost:6379',
+  JWT_SECRET: 'x'.repeat(32),
 };
 
 describe('loadEnv', () => {
@@ -17,7 +18,9 @@ describe('loadEnv', () => {
   });
 
   it('reports every missing variable at once', () => {
-    expect(() => loadEnv({})).toThrow(/NODE_ENV[\s\S]*DATABASE_URL[\s\S]*REDIS_URL/);
+    expect(() => loadEnv({})).toThrow(
+      /NODE_ENV[\s\S]*DATABASE_URL[\s\S]*REDIS_URL[\s\S]*JWT_SECRET/,
+    );
   });
 
   it.each(['', '0', '65536', '80.5', 'abc'])('rejects PORT=%j', (PORT) => {
