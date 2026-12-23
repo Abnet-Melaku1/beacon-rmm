@@ -2,6 +2,8 @@ module github.com/Abnet-Melaku1/beacon-rmm/agent
 
 go 1.27
 
+toolchain go1.27.5
+
 require github.com/shirou/gopsutil/v4 v4.26.11
 
 require (
