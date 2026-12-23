@@ -1,7 +1,8 @@
+import { type LoginResponse, loginRequestSchema } from '@beacon/shared';
 import { Body, Controller, Header, HttpCode, Post, Req, Res, UseGuards } from '@nestjs/common';
 import { minutes, Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { z } from 'zod';
+import type { z } from 'zod';
 import { AuthService, type Session } from './auth.service.js';
 
 export const REFRESH_COOKIE = 'beacon_refresh';
@@ -17,18 +18,6 @@ const REFRESH_COOKIE_OPTIONS = {
   path: '/v1/auth',
 } as const;
 
-const loginSchema = z.object({
-  email: z.string().trim().toLowerCase().max(254),
-  // Capped so nobody can make the server hash megabytes; far above any real password.
-  password: z.string().min(1).max(1024),
-});
-
-interface LoginResponse {
-  readonly accessToken: string;
-  readonly tokenType: 'Bearer';
-  readonly expiresIn: number;
-}
-
 type CookieRequest = FastifyRequest & { cookies: Record<string, string | undefined> };
 
 @Controller('v1/auth')
@@ -42,7 +31,7 @@ export class AuthController {
   @Throttle({ default: { limit: 10, ttl: minutes(1) } })
   @Header('Cache-Control', 'no-store')
   async login(
-    @Body({ schema: loginSchema }) body: z.infer<typeof loginSchema>,
+    @Body({ schema: loginRequestSchema }) body: z.output<typeof loginRequestSchema>,
     @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<LoginResponse> {
     return this.respond(reply, await this.auth.login(body.email, body.password));

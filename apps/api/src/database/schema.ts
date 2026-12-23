@@ -1,3 +1,4 @@
+import { DEVICE_OPERATING_SYSTEMS, USER_ROLES } from '@beacon/shared';
 import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
@@ -14,11 +15,8 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 
-export const DEVICE_OPERATING_SYSTEMS = ['windows', 'linux', 'darwin'] as const;
-
-/** From most to least privileged; each role can do everything the roles after it can. */
-export const USER_ROLES = ['owner', 'admin', 'technician', 'viewer'] as const;
-export type UserRole = (typeof USER_ROLES)[number];
+// Defined in the shared package, so the dashboard uses the same lists; re-exported for the API.
+export { DEVICE_OPERATING_SYSTEMS, USER_ROLES, type UserRole } from '@beacon/shared';
 
 // UUIDv7 is time-ordered, so new rows land at the end of the index instead of all over it.
 const uuidv7PrimaryKey = () =>

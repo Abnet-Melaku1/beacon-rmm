@@ -1,14 +1,8 @@
+import type { UserProfile } from '@beacon/shared';
 import { Injectable } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service.js';
-import { type UserRole, users } from '../database/schema.js';
-
-export interface UserProfile {
-  readonly id: string;
-  readonly tenantId: string;
-  readonly email: string;
-  readonly role: UserRole;
-}
+import { users } from '../database/schema.js';
 
 @Injectable()
 export class UsersRepository {
