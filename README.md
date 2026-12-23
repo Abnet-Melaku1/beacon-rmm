@@ -22,7 +22,7 @@ NestJS (Fastify) · PostgreSQL + TimescaleDB · Redis · Go agent · React + Vit
 ## Getting started
 
 ```bash
-# install dependencies
+# install dependencies (also builds packages/shared; after changing it, run: pnpm --filter @beacon/shared build)
 pnpm install
 
 # create local settings, then start Postgres + TimescaleDB and Redis
@@ -42,8 +42,8 @@ pnpm --filter api dev:worker
 # create a user in the demo tenant and print its generated password once
 pnpm --filter api create-user you@example.com owner
 
-# log in: the access token is in the body, the refresh token in an HttpOnly cookie
-curl -i -H 'content-type: application/json' -d '{"email":"you@example.com","password":"..."}' http://127.0.0.1:3000/v1/auth/login
+# in a third terminal: run the dashboard, then log in at http://127.0.0.1:5173
+pnpm --filter @beacon/web dev
 
 # create a demo tenant and print a single-use token for enrolling one device
 pnpm --filter api enrollment-token
