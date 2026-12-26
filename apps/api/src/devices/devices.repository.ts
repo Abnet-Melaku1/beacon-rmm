@@ -17,9 +17,10 @@ export class DevicesRepository {
   /**
    * Uses up the token and creates the device in one transaction, so a failed insert leaves the
    * token usable. Returns undefined when the token is unknown, expired or already used.
+   * As the system: the token is what tells us the tenant.
    */
   async enroll(tokenHash: string, device: NewDevice): Promise<DeviceIdentity | undefined> {
-    return this.database.db.transaction(async (tx) => {
+    return this.database.asSystem(async (tx) => {
       // Check and claim in a single UPDATE: with a separate SELECT, two simultaneous requests
       // could both see an unused token.
       const [token] = await tx
@@ -43,11 +44,14 @@ export class DevicesRepository {
     });
   }
 
+  /** As the system: the credential is what tells us the device and its tenant. */
   async findByCredentialHash(credentialHash: string): Promise<DeviceIdentity | undefined> {
-    const [device] = await this.database.db
-      .select({ id: devices.id, tenantId: devices.tenantId })
-      .from(devices)
-      .where(eq(devices.credentialHash, credentialHash));
+    const [device] = await this.database.asSystem((tx) =>
+      tx
+        .select({ id: devices.id, tenantId: devices.tenantId })
+        .from(devices)
+        .where(eq(devices.credentialHash, credentialHash)),
+    );
     return device;
   }
 }

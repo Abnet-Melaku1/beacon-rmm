@@ -1,6 +1,6 @@
 import type { UserProfile } from '@beacon/shared';
 import { Injectable } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service.js';
 import { users } from '../database/schema.js';
 
@@ -8,12 +8,14 @@ import { users } from '../database/schema.js';
 export class UsersRepository {
   constructor(private readonly database: DatabaseService) {}
 
-  // Scoped by tenant as well as id, so a token can only ever read its own tenant's rows.
+  // Runs as the tenant, so a token whose user id belongs to another tenant finds nothing.
   async findProfile(tenantId: string, userId: string): Promise<UserProfile | undefined> {
-    const [user] = await this.database.db
-      .select({ id: users.id, tenantId: users.tenantId, email: users.email, role: users.role })
-      .from(users)
-      .where(and(eq(users.tenantId, tenantId), eq(users.id, userId)));
+    const [user] = await this.database.withTenant(tenantId, (tx) =>
+      tx
+        .select({ id: users.id, tenantId: users.tenantId, email: users.email, role: users.role })
+        .from(users)
+        .where(eq(users.id, userId)),
+    );
     return user;
   }
 }
