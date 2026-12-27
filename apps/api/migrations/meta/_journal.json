@@ -43,6 +43,13 @@
       "when": 1798280077134,
       "tag": "0005_enforce_tenant_isolation",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798372083324,
+      "tag": "0006_add_alert_rules_and_alerts",
+      "breakpoints": true
     }
   ]
 }

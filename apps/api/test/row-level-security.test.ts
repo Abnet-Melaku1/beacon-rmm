@@ -6,7 +6,15 @@ import { startMigratedPostgres, type TestPostgres } from './support/postgres.js'
 // https://www.postgresql.org/docs/18/errcodes-appendix.html
 const INSUFFICIENT_PRIVILEGE = { code: '42501' };
 
-const TENANT_TABLES = ['tenants', 'devices', 'enrollment_tokens', 'users', 'metrics'] as const;
+const TENANT_TABLES = [
+  'tenants',
+  'devices',
+  'enrollment_tokens',
+  'users',
+  'metrics',
+  'alert_rules',
+  'alerts',
+] as const;
 
 /** Talks to Postgres in SQL, as the roles the migration created; no application code involved. */
 describe('row-level security', () => {
@@ -58,6 +66,15 @@ describe('row-level security', () => {
       `INSERT INTO metrics (tenant_id, device_id, received_at, cpu_percent, memory_used_bytes,
          memory_total_bytes, disk_used_bytes, disk_total_bytes)
        VALUES ($1, $2, now(), 1, 1, 2, 1, 2), ($1, $2, now() - INTERVAL '2 days', 1, 1, 2, 1, 2)`,
+      [tenantId, deviceId],
+    );
+    await owner.query(
+      `WITH rule AS (
+         INSERT INTO alert_rules (tenant_id, kind, threshold) VALUES ($1, 'disk_usage', 40)
+         RETURNING id
+       )
+       INSERT INTO alerts (tenant_id, rule_id, device_id, observed_value, opened_at)
+       SELECT $1, id, $2, 50, now() FROM rule`,
       [tenantId, deviceId],
     );
     return { tenantId, deviceId };

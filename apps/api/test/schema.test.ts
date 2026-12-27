@@ -148,4 +148,75 @@ describe('database schema', () => {
       await expect(createUser(overrides)).rejects.toMatchObject(CHECK_VIOLATION);
     });
   });
+
+  describe('alerts', () => {
+    const UNIQUE_VIOLATION = { code: '23505' };
+
+    const createRule = (tenantId: string, kind = 'disk_usage', threshold = 90) =>
+      insertReturningId(
+        'INSERT INTO alert_rules (tenant_id, kind, threshold) VALUES ($1, $2, $3)',
+        [tenantId, kind, threshold],
+      );
+
+    const openAlert = (tenantId: string, ruleId: string, deviceId: string, status = 'open') =>
+      insertReturningId(
+        `INSERT INTO alerts (tenant_id, rule_id, device_id, status, observed_value, opened_at,
+           resolved_at)
+         VALUES ($1, $2, $3, $4, 95, now(), CASE WHEN $4 = 'resolved' THEN now() END)`,
+        [tenantId, ruleId, deviceId, status],
+      );
+
+    it.each([
+      ['an offline threshold below 30 s', 'device_offline', 29],
+      ['a disk threshold of 100%', 'disk_usage', 100],
+      ['an unknown kind', 'cpu_usage', 50],
+    ])('rejects %s', async (_case, kind, threshold) => {
+      await expect(createRule(await createTenant(), kind, threshold)).rejects.toMatchObject(
+        CHECK_VIOLATION,
+      );
+    });
+
+    it('allows one rule of each kind per tenant', async () => {
+      const tenantId = await createTenant();
+      await createRule(tenantId, 'disk_usage');
+      await createRule(tenantId, 'device_offline', 60);
+
+      await expect(createRule(tenantId, 'disk_usage')).rejects.toMatchObject(UNIQUE_VIOLATION);
+    });
+
+    it('allows one active alert per rule and device, and a new one after resolving', async () => {
+      const tenantId = await createTenant();
+      const ruleId = await createRule(tenantId);
+      const deviceId = await createDevice(tenantId);
+      await openAlert(tenantId, ruleId, deviceId, 'resolved');
+      await openAlert(tenantId, ruleId, deviceId, 'open');
+
+      await expect(openAlert(tenantId, ruleId, deviceId, 'acknowledged')).rejects.toMatchObject(
+        UNIQUE_VIOLATION,
+      );
+    });
+
+    it("rejects an alert that uses another tenant's rule", async () => {
+      const ruleId = await createRule(await createTenant());
+      const tenantId = await createTenant();
+
+      await expect(openAlert(tenantId, ruleId, await createDevice(tenantId))).rejects.toMatchObject(
+        FOREIGN_KEY_VIOLATION,
+      );
+    });
+
+    it('rejects a resolved alert without a resolve time', async () => {
+      const tenantId = await createTenant();
+      const ruleId = await createRule(tenantId);
+      const deviceId = await createDevice(tenantId);
+
+      await expect(
+        pool.query(
+          `INSERT INTO alerts (tenant_id, rule_id, device_id, status, observed_value, opened_at)
+           VALUES ($1, $2, $3, 'resolved', 95, now())`,
+          [tenantId, ruleId, deviceId],
+        ),
+      ).rejects.toMatchObject(CHECK_VIOLATION);
+    });
+  });
 });

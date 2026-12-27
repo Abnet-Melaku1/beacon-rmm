@@ -1,22 +1,36 @@
-import { DEVICE_OPERATING_SYSTEMS, USER_ROLES } from '@beacon/shared';
+import {
+  ALERT_RULE_KINDS,
+  ALERT_RULE_THRESHOLDS,
+  ALERT_STATUSES,
+  DEVICE_OPERATING_SYSTEMS,
+  USER_ROLES,
+} from '@beacon/shared';
 import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
   bigint,
+  boolean,
   check,
   foreignKey,
   index,
+  integer,
   pgTable,
   primaryKey,
   real,
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 
 // Defined in the shared package, so the dashboard uses the same lists; re-exported for the API.
-export { DEVICE_OPERATING_SYSTEMS, USER_ROLES, type UserRole } from '@beacon/shared';
+export {
+  ALERT_RULE_KINDS,
+  DEVICE_OPERATING_SYSTEMS,
+  USER_ROLES,
+  type UserRole,
+} from '@beacon/shared';
 
 // UUIDv7 is time-ordered, so new rows land at the end of the index instead of all over it.
 const uuidv7PrimaryKey = () =>
@@ -158,5 +172,74 @@ export const metrics = pgTable(
       sql`${table.memoryUsedBytes} BETWEEN 0 AND ${table.memoryTotalBytes}`,
     ),
     check('metrics_disk_range', sql`${table.diskUsedBytes} BETWEEN 0 AND ${table.diskTotalBytes}`),
+  ],
+);
+
+const { device_offline: offlineLimits, disk_usage: diskLimits } = ALERT_RULE_THRESHOLDS;
+
+/** At most one rule of each kind per tenant; a missing row means "no alerts of that kind". */
+export const alertRules = pgTable(
+  'alert_rules',
+  {
+    id: uuidv7PrimaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    kind: text({ enum: ALERT_RULE_KINDS }).notNull(),
+    // Seconds of silence for device_offline, percent of disk used for disk_usage.
+    threshold: integer().notNull(),
+    enabled: boolean().notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique('alert_rules_tenant_id_kind_unique').on(table.tenantId, table.kind),
+    // Target of the alerts foreign key, so an alert can't point at another tenant's rule.
+    unique('alert_rules_tenant_id_id_unique').on(table.tenantId, table.id),
+    check('alert_rules_kind_known', sql`${table.kind} IN ('device_offline', 'disk_usage')`),
+    check(
+      'alert_rules_threshold_range',
+      sql`(${table.kind} = 'device_offline' AND ${table.threshold} BETWEEN ${sql.raw(String(offlineLimits.min))} AND ${sql.raw(String(offlineLimits.max))})
+        OR (${table.kind} = 'disk_usage' AND ${table.threshold} BETWEEN ${sql.raw(String(diskLimits.min))} AND ${sql.raw(String(diskLimits.max))})`,
+    ),
+  ],
+);
+
+export const alerts = pgTable(
+  'alerts',
+  {
+    id: uuidv7PrimaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    ruleId: uuid('rule_id').notNull(),
+    deviceId: uuid('device_id').notNull(),
+    status: text({ enum: ALERT_STATUSES }).notNull().default('open'),
+    // What was measured when the alert opened: percent of disk used, or seconds of silence.
+    observedValue: real('observed_value').notNull(),
+    openedAt: timestamp('opened_at', { withTimezone: true }).notNull(),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+  },
+  (table) => [
+    foreignKey({
+      name: 'alerts_tenant_rule_fk',
+      columns: [table.tenantId, table.ruleId],
+      foreignColumns: [alertRules.tenantId, alertRules.id],
+    }),
+    foreignKey({
+      name: 'alerts_tenant_device_fk',
+      columns: [table.tenantId, table.deviceId],
+      foreignColumns: [devices.tenantId, devices.id],
+    }),
+    // One active alert per rule and device: evaluating again, or in two workers at once, can't
+    // open a duplicate. A resolved alert leaves room for the next one.
+    uniqueIndex('alerts_one_active_per_rule_device')
+      .on(table.ruleId, table.deviceId)
+      .where(sql`${table.status} <> 'resolved'`),
+    check('alerts_status_known', sql`${table.status} IN ('open', 'acknowledged', 'resolved')`),
+    check(
+      'alerts_resolved_at_matches_status',
+      sql`(${table.status} = 'resolved') = (${table.resolvedAt} IS NOT NULL)`,
+    ),
   ],
 );
