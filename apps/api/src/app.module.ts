@@ -1,4 +1,5 @@
 import { type DynamicModule, Module } from '@nestjs/common';
+import { AlertsModule } from './alerts/alerts.module.js';
 import { ConfigModule } from './config/config.module.js';
 import type { Env } from './config/env.js';
 import { DevicesModule } from './devices/devices.module.js';
@@ -27,6 +28,7 @@ export class AppModule {
         PresenceModule,
         AuthModule,
         UsersModule,
+        AlertsModule,
       ],
     };
   }
