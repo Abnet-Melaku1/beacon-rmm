@@ -57,10 +57,7 @@ describe('ingestion worker', () => {
   const startWorker = (consumerName: string) =>
     createWorker(
       testEnv({ DATABASE_URL: postgres.url, REDIS_URL: redis.url, LOG_LEVEL: 'fatal' }),
-      {
-        ...FAST,
-        consumerName,
-      },
+      { ingestion: { ...FAST, consumerName } },
     );
 
   let nextSecond = 0;
