@@ -1,5 +1,6 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import { DatabaseModule } from '../../database/database.module.js';
+import { RedisModule } from '../../redis/redis.module.js';
 import {
   ALERT_EVALUATION_OPTIONS,
   type AlertEvaluationOptions,
@@ -7,6 +8,7 @@ import {
 } from './alert-evaluation.options.js';
 import { AlertEvaluationRepository } from './alert-evaluation.repository.js';
 import { AlertEvaluator } from './alert-evaluator.js';
+import { OfflineSweep } from './offline-sweep.js';
 
 /** Runs in the worker process, next to ingestion. Needs ClockModule. */
 @Module({})
@@ -14,7 +16,7 @@ export class AlertEvaluationModule {
   static forRoot(overrides: Partial<AlertEvaluationOptions> = {}): DynamicModule {
     return {
       module: AlertEvaluationModule,
-      imports: [DatabaseModule],
+      imports: [DatabaseModule, RedisModule],
       providers: [
         {
           provide: ALERT_EVALUATION_OPTIONS,
@@ -22,6 +24,7 @@ export class AlertEvaluationModule {
         },
         AlertEvaluationRepository,
         AlertEvaluator,
+        OfflineSweep,
       ],
     };
   }

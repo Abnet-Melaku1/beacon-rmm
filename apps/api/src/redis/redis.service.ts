@@ -62,6 +62,14 @@ export class RedisService implements OnModuleInit, OnApplicationShutdown {
     return this.client.zmScore(key, members);
   }
 
+  /** Members whose score is below `maxExclusive`, with their scores. */
+  membersScoredBelow(
+    key: string,
+    maxExclusive: number,
+  ): Promise<{ value: string; score: number }[]> {
+    return this.client.zRangeWithScores(key, '-inf', `(${String(maxExclusive)}`, { BY: 'SCORE' });
+  }
+
   onApplicationShutdown(): void {
     this.client.destroy();
   }

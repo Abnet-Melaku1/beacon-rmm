@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { sql } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { DatabaseService } from '../../database/database.service.js';
+import { alertRules } from '../../database/schema.js';
 
 // A type, not an interface: execute<T> needs T to fit Record<string, unknown>, and only type
 // aliases get an implicit index signature.
@@ -10,6 +11,17 @@ export type OpenedAlert = {
   deviceId: string;
   observedValue: number;
 };
+
+export interface OfflineRule {
+  id: string;
+  tenantId: string;
+  thresholdSeconds: number;
+}
+
+export interface SilentDevice {
+  deviceId: string;
+  secondsSilent: number;
+}
 
 @Injectable()
 export class AlertEvaluationRepository {
@@ -45,6 +57,50 @@ export class AlertEvaluationRepository {
           AND rule.enabled
           -- NULL (a disk of size 0) is never above the threshold.
           AND latest.disk_percent > rule.threshold
+        ON CONFLICT (rule_id, device_id) WHERE status <> 'resolved' DO NOTHING
+        RETURNING id, tenant_id AS "tenantId", device_id AS "deviceId",
+          observed_value AS "observedValue"
+      `),
+    );
+    return result.rows;
+  }
+
+  /** As the system: the sweep needs every tenant's rule to know which presence sets to read. */
+  async enabledOfflineRules(): Promise<OfflineRule[]> {
+    return this.database.asSystem((tx) =>
+      tx
+        .select({
+          id: alertRules.id,
+          tenantId: alertRules.tenantId,
+          thresholdSeconds: alertRules.threshold,
+        })
+        .from(alertRules)
+        .where(and(eq(alertRules.kind, 'device_offline'), eq(alertRules.enabled, true)))
+        // A stable order makes the sweep's logs comparable between runs.
+        .orderBy(asc(alertRules.tenantId)),
+    );
+  }
+
+  /**
+   * Opens an offline alert for each silent device that has none active for the rule. As the
+   * tenant: the device ids come from Redis, and the join drops any that aren't this tenant's
+   * devices (e.g. deleted), instead of failing the whole statement. Ids must be valid UUIDs.
+   */
+  async openOfflineAlerts(
+    tenantId: string,
+    ruleId: string,
+    silent: SilentDevice[],
+    now: Date,
+  ): Promise<OpenedAlert[]> {
+    if (silent.length === 0) return [];
+    const result = await this.database.withTenant(tenantId, (tx) =>
+      tx.execute<OpenedAlert>(sql`
+        INSERT INTO alerts (tenant_id, rule_id, device_id, observed_value, opened_at)
+        SELECT device.tenant_id, ${ruleId}, device.id, silent."secondsSilent", ${now}
+        -- One JSON parameter instead of two parameters per device.
+        FROM jsonb_to_recordset(${JSON.stringify(silent)}::jsonb)
+          AS silent("deviceId" uuid, "secondsSilent" real)
+        JOIN devices device ON device.id = silent."deviceId"
         ON CONFLICT (rule_id, device_id) WHERE status <> 'resolved' DO NOTHING
         RETURNING id, tenant_id AS "tenantId", device_id AS "deviceId",
           observed_value AS "observedValue"
