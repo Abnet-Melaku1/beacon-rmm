@@ -4,15 +4,23 @@ import { DatabaseModule } from '../database/database.module.js';
 import { PresenceModule } from '../presence/presence.module.js';
 import { DeviceListRepository } from './device-list.repository.js';
 import { DeviceAuthService } from './device-auth.service.js';
+import { DeviceMetricsController } from './device-metrics.controller.js';
 import { DevicesController } from './devices.controller.js';
 import { DevicesRepository } from './devices.repository.js';
 import { EnrollmentController } from './enrollment.controller.js';
 import { EnrollmentService } from './enrollment.service.js';
+import { MetricHistoryRepository } from './metric-history.repository.js';
 
 @Module({
   imports: [AuthModule, DatabaseModule, PresenceModule],
-  controllers: [DevicesController, EnrollmentController],
-  providers: [DeviceListRepository, DevicesRepository, DeviceAuthService, EnrollmentService],
+  controllers: [DevicesController, DeviceMetricsController, EnrollmentController],
+  providers: [
+    DeviceListRepository,
+    DevicesRepository,
+    DeviceAuthService,
+    EnrollmentService,
+    MetricHistoryRepository,
+  ],
   exports: [DeviceAuthService],
 })
 export class DevicesModule {}

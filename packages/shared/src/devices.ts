@@ -36,3 +36,33 @@ export type DeviceListResponse = z.input<typeof deviceListSchema>;
 /** What the dashboard works with after parsing: dates as Date objects. */
 export type DeviceList = z.output<typeof deviceListSchema>;
 export type DeviceSummary = z.output<typeof deviceSummarySchema>;
+
+/** Chart ranges. Up to a day reads one-minute buckets, longer ranges one-hour buckets. */
+export const METRIC_RANGES = ['1h', '6h', '24h', '7d', '30d'] as const;
+export type MetricRange = (typeof METRIC_RANGES)[number];
+
+export const metricHistoryQuerySchema = z.object({
+  range: z.enum(METRIC_RANGES).default('1h'),
+});
+export type MetricHistoryQuery = z.infer<typeof metricHistoryQuerySchema>;
+
+/** Percentages are null when the total was 0, i.e. unknown. */
+export const metricPointSchema = z.object({
+  /** Start of the bucket. */
+  at: isoDate,
+  cpuAvg: z.number(),
+  cpuMax: z.number(),
+  memoryPercent: z.number().nullable(),
+  diskPercent: z.number().nullable(),
+});
+
+export const metricHistorySchema = z.object({
+  range: z.enum(METRIC_RANGES),
+  resolution: z.enum(['1m', '1h']),
+  /** Oldest first. Buckets without heartbeats are absent, not zero: the device was silent. */
+  points: z.array(metricPointSchema),
+});
+
+export type MetricHistoryResponse = z.input<typeof metricHistorySchema>;
+export type MetricHistory = z.output<typeof metricHistorySchema>;
+export type MetricPoint = z.output<typeof metricPointSchema>;
