@@ -2,6 +2,7 @@ import type { DeviceSummary, UserProfile } from '@beacon/shared';
 import { useEffect, useState } from 'react';
 import { ApiError } from './api/client.js';
 import { useDevices, useLogout } from './api/queries.js';
+import { DeviceDetail } from './DeviceDetail.js';
 import { formatAgo, formatBytes, percentOf } from './format.js';
 
 /** The current time, updated every few seconds, so "12 s ago" keeps counting between fetches. */
@@ -30,11 +31,31 @@ function Usage({ percent, label }: { percent: number; label: string }) {
   );
 }
 
-function DeviceRow({ device, now }: { device: DeviceSummary; now: Date }) {
+type SelectDevice = (device: DeviceSummary) => void;
+
+function DeviceRow({
+  device,
+  now,
+  onSelect,
+}: {
+  device: DeviceSummary;
+  now: Date;
+  onSelect: SelectDevice;
+}) {
   const metrics = device.latestMetrics;
   return (
     <tr>
-      <th scope="row">{device.hostname}</th>
+      <th scope="row">
+        <button
+          type="button"
+          className="link"
+          onClick={() => {
+            onSelect(device);
+          }}
+        >
+          {device.hostname}
+        </button>
+      </th>
       <td>
         {/* Text as well as color, so the status is readable without telling colors apart. */}
         <span className={`status ${device.isOnline ? 'online' : 'offline'}`}>
@@ -73,7 +94,7 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: Date }) {
   );
 }
 
-function DeviceTable() {
+function DeviceTable({ onSelect }: { onSelect: SelectDevice }) {
   const devices = useDevices();
   const now = useNow(5000);
 
@@ -117,7 +138,7 @@ function DeviceTable() {
         </thead>
         <tbody>
           {list.map((device) => (
-            <DeviceRow key={device.id} device={device} now={now} />
+            <DeviceRow key={device.id} device={device} now={now} onSelect={onSelect} />
           ))}
         </tbody>
       </table>
@@ -128,6 +149,7 @@ function DeviceTable() {
 
 export function DevicesPage({ user }: { user: UserProfile }) {
   const logout = useLogout();
+  const [selected, setSelected] = useState<DeviceSummary | null>(null);
   return (
     <main className="page">
       <header className="topbar">
@@ -147,7 +169,17 @@ export function DevicesPage({ user }: { user: UserProfile }) {
           </button>
         </div>
       </header>
-      <DeviceTable />
+      {selected === null ? (
+        <DeviceTable onSelect={setSelected} />
+      ) : (
+        <DeviceDetail
+          deviceId={selected.id}
+          hostname={selected.hostname}
+          onBack={() => {
+            setSelected(null);
+          }}
+        />
+      )}
     </main>
   );
 }
