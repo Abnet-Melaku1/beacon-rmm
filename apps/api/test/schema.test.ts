@@ -191,7 +191,7 @@ describe('database schema', () => {
       await openAlert(tenantId, ruleId, deviceId, 'resolved');
       await openAlert(tenantId, ruleId, deviceId, 'open');
 
-      await expect(openAlert(tenantId, ruleId, deviceId, 'acknowledged')).rejects.toMatchObject(
+      await expect(openAlert(tenantId, ruleId, deviceId, 'open')).rejects.toMatchObject(
         UNIQUE_VIOLATION,
       );
     });
@@ -217,6 +217,63 @@ describe('database schema', () => {
           [tenantId, ruleId, deviceId],
         ),
       ).rejects.toMatchObject(CHECK_VIOLATION);
+    });
+
+    describe('lifecycle columns', () => {
+      const insertAlert = async (
+        columns: { status: string; acknowledgedAt?: boolean; byTenantUser?: boolean },
+        actorTenantId?: string,
+      ) => {
+        const tenantId = await createTenant();
+        const ruleId = await createRule(tenantId);
+        const deviceId = await createDevice(tenantId);
+        const actor = await insertReturningId(
+          `INSERT INTO users (tenant_id, email, password_hash, role)
+           VALUES ($1, $2, '$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$aGFzaA', 'technician')`,
+          [actorTenantId ?? tenantId, `${randomBytes(4).toString('hex')}@example.com`],
+        );
+        const acknowledged = columns.acknowledgedAt ?? false;
+        return pool.query(
+          `INSERT INTO alerts (tenant_id, rule_id, device_id, status, observed_value, opened_at,
+             acknowledged_at, acknowledged_by, resolved_at, resolved_by)
+           VALUES ($1, $2, $3, $4, 95, now(),
+             CASE WHEN $5 THEN now() END, CASE WHEN $5 THEN $6::uuid END,
+             CASE WHEN $4 = 'resolved' THEN now() END, CASE WHEN $7 THEN $6::uuid END)`,
+          [
+            tenantId,
+            ruleId,
+            deviceId,
+            columns.status,
+            acknowledged,
+            actor,
+            columns.byTenantUser ?? false,
+          ],
+        );
+      };
+
+      it.each([
+        ['an acknowledged alert without an acknowledge time', { status: 'acknowledged' }],
+        ['an open alert with an acknowledge time', { status: 'open', acknowledgedAt: true }],
+        ['a resolver on an alert that is not resolved', { status: 'open', byTenantUser: true }],
+      ])('rejects %s', async (_case, columns) => {
+        await expect(insertAlert(columns)).rejects.toMatchObject(CHECK_VIOLATION);
+      });
+
+      it('accepts an alert resolved after being acknowledged, by a user of its tenant', async () => {
+        const result = await insertAlert({
+          status: 'resolved',
+          acknowledgedAt: true,
+          byTenantUser: true,
+        });
+
+        expect(result.rowCount).toBe(1);
+      });
+
+      it('rejects an acknowledgement by a user of another tenant', async () => {
+        await expect(
+          insertAlert({ status: 'acknowledged', acknowledgedAt: true }, await createTenant()),
+        ).rejects.toMatchObject(FOREIGN_KEY_VIOLATION);
+      });
     });
   });
 });

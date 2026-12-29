@@ -109,6 +109,8 @@ export const users = pgTable(
     createdAt: createdAt(),
   },
   (table) => [
+    // Target of foreign keys that record who did something, so the user is of the same tenant.
+    unique('users_tenant_id_id_unique').on(table.tenantId, table.id),
     check('users_email_lowercase', sql`${table.email} = lower(${table.email})`),
     check('users_email_length', sql`char_length(${table.email}) BETWEEN 3 AND 254`),
     check('users_password_hash_format', sql`${table.passwordHash} LIKE '$argon2id$%'`),
@@ -218,7 +220,11 @@ export const alerts = pgTable(
     // What was measured when the alert opened: percent of disk used, or seconds of silence.
     observedValue: real('observed_value').notNull(),
     openedAt: timestamp('opened_at', { withTimezone: true }).notNull(),
+    acknowledgedAt: timestamp('acknowledged_at', { withTimezone: true }),
+    acknowledgedBy: uuid('acknowledged_by'),
     resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    // Null when the worker resolved it because the condition cleared.
+    resolvedBy: uuid('resolved_by'),
   },
   (table) => [
     foreignKey({
@@ -231,6 +237,18 @@ export const alerts = pgTable(
       columns: [table.tenantId, table.deviceId],
       foreignColumns: [devices.tenantId, devices.id],
     }),
+    foreignKey({
+      name: 'alerts_tenant_acknowledged_by_fk',
+      columns: [table.tenantId, table.acknowledgedBy],
+      foreignColumns: [users.tenantId, users.id],
+    }),
+    foreignKey({
+      name: 'alerts_tenant_resolved_by_fk',
+      columns: [table.tenantId, table.resolvedBy],
+      foreignColumns: [users.tenantId, users.id],
+    }),
+    // The alert list: a tenant's alerts, newest first.
+    index('alerts_tenant_id_opened_at_idx').on(table.tenantId, table.openedAt),
     // One active alert per rule and device: evaluating again, or in two workers at once, can't
     // open a duplicate. A resolved alert leaves room for the next one.
     uniqueIndex('alerts_one_active_per_rule_device')
@@ -240,6 +258,24 @@ export const alerts = pgTable(
     check(
       'alerts_resolved_at_matches_status',
       sql`(${table.status} = 'resolved') = (${table.resolvedAt} IS NOT NULL)`,
+    ),
+    // Open = never acknowledged; acknowledged = has an acknowledge time. A resolved alert may have
+    // been acknowledged first, or not.
+    check(
+      'alerts_acknowledged_at_matches_status',
+      sql`CASE ${table.status}
+        WHEN 'open' THEN ${table.acknowledgedAt} IS NULL
+        WHEN 'acknowledged' THEN ${table.acknowledgedAt} IS NOT NULL
+        ELSE true
+      END`,
+    ),
+    check(
+      'alerts_acknowledged_by_with_time',
+      sql`(${table.acknowledgedAt} IS NULL) = (${table.acknowledgedBy} IS NULL)`,
+    ),
+    check(
+      'alerts_resolved_by_only_when_resolved',
+      sql`${table.resolvedBy} IS NULL OR ${table.status} = 'resolved'`,
     ),
   ],
 );

@@ -50,6 +50,13 @@
       "when": 1798372083324,
       "tag": "0006_add_alert_rules_and_alerts",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798574509010,
+      "tag": "0007_add_alert_lifecycle",
+      "breakpoints": true
     }
   ]
 }
