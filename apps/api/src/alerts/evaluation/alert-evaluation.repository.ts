@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import type { AlertRuleKind } from '@beacon/shared';
+import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { DatabaseService } from '../../database/database.service.js';
-import { alertRules } from '../../database/schema.js';
+import { alertRules, alerts } from '../../database/schema.js';
 
 // A type, not an interface: execute<T> needs T to fit Record<string, unknown>, and only type
 // aliases get an implicit index signature.
@@ -11,6 +12,22 @@ export type OpenedAlert = {
   deviceId: string;
   observedValue: number;
 };
+
+export type ResolvedAlert = {
+  id: string;
+  tenantId: string;
+  deviceId: string;
+};
+
+export interface EvaluationResult {
+  opened: OpenedAlert[];
+  resolved: ResolvedAlert[];
+}
+
+export interface ActiveAlert {
+  id: string;
+  deviceId: string;
+}
 
 export interface OfflineRule {
   id: string;
@@ -107,5 +124,72 @@ export class AlertEvaluationRepository {
       `),
     );
     return result.rows;
+  }
+
+  /**
+   * Resolves active disk alerts whose device's newest fresh metrics are at or below the threshold
+   * again. A device without fresh metrics keeps its alert: its disk state is unknown, and the
+   * offline rule covers the silence.
+   */
+  async resolveClearedDiskAlerts(now: Date, freshSince: Date): Promise<ResolvedAlert[]> {
+    const result = await this.database.asSystem((tx) =>
+      tx.execute<ResolvedAlert>(sql`
+        UPDATE alerts alert
+        SET status = 'resolved', resolved_at = ${now}
+        FROM alert_rules rule
+        WHERE alert.rule_id = rule.id
+          AND rule.kind = 'disk_usage'
+          AND alert.status <> 'resolved'
+          AND (
+            SELECT 100.0 * m.disk_used_bytes / NULLIF(m.disk_total_bytes, 0)
+            FROM metrics m
+            WHERE m.device_id = alert.device_id
+              AND m.tenant_id = alert.tenant_id
+              AND m.received_at >= ${freshSince}
+            ORDER BY m.received_at DESC
+            LIMIT 1
+          ) <= rule.threshold
+        RETURNING alert.id, alert.tenant_id AS "tenantId", alert.device_id AS "deviceId"
+      `),
+    );
+    return result.rows;
+  }
+
+  /** Resolves the active alerts of every disabled rule of this kind: no rule, no alert. */
+  async resolveAlertsOfDisabledRules(kind: AlertRuleKind, now: Date): Promise<ResolvedAlert[]> {
+    const result = await this.database.asSystem((tx) =>
+      tx.execute<ResolvedAlert>(sql`
+        UPDATE alerts alert
+        SET status = 'resolved', resolved_at = ${now}
+        FROM alert_rules rule
+        WHERE alert.rule_id = rule.id
+          AND rule.kind = ${kind}
+          AND NOT rule.enabled
+          AND alert.status <> 'resolved'
+        RETURNING alert.id, alert.tenant_id AS "tenantId", alert.device_id AS "deviceId"
+      `),
+    );
+    return result.rows;
+  }
+
+  async activeAlerts(tenantId: string, ruleId: string): Promise<ActiveAlert[]> {
+    return this.database.withTenant(tenantId, (tx) =>
+      tx
+        .select({ id: alerts.id, deviceId: alerts.deviceId })
+        .from(alerts)
+        .where(and(eq(alerts.ruleId, ruleId), ne(alerts.status, 'resolved'))),
+    );
+  }
+
+  /** Resolves these alerts unless something else already did; returns those it resolved. */
+  async resolve(tenantId: string, alertIds: string[], now: Date): Promise<ResolvedAlert[]> {
+    if (alertIds.length === 0) return [];
+    return this.database.withTenant(tenantId, (tx) =>
+      tx
+        .update(alerts)
+        .set({ status: 'resolved', resolvedAt: now })
+        .where(and(inArray(alerts.id, alertIds), ne(alerts.status, 'resolved')))
+        .returning({ id: alerts.id, tenantId: alerts.tenantId, deviceId: alerts.deviceId }),
+    );
   }
 }

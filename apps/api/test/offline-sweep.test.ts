@@ -87,8 +87,16 @@ describe('OfflineSweep', () => {
   const markSeen = (tenantId: string, member: string, seconds: number) =>
     redisClient.zAdd(presenceKey(tenantId), { score: secondsAgo(seconds), value: member });
 
-  const openedFor = async (tenantId: string) =>
-    (await sweep.sweep()).filter((alert) => alert.tenantId === tenantId);
+  /** Runs once and returns what changed for this tenant; other tests' tenants are left out. */
+  const evaluateFor = async (tenantId: string) => {
+    const { opened, resolved } = await sweep.sweep();
+    return {
+      opened: opened.filter((alert) => alert.tenantId === tenantId),
+      resolved: resolved.filter((alert) => alert.tenantId === tenantId),
+    };
+  };
+
+  const openedFor = async (tenantId: string) => (await evaluateFor(tenantId)).opened;
 
   it('opens an alert for a device silent for longer than the threshold, and only then', async () => {
     const tenantId = await createTenant({ threshold: 60 });
@@ -115,7 +123,7 @@ describe('OfflineSweep', () => {
     await createDevice(disabled, 120);
     await createDevice(withoutRule, 120);
 
-    const opened = await sweep.sweep();
+    const { opened } = await sweep.sweep();
 
     expect(opened.filter((alert) => [disabled, withoutRule].includes(alert.tenantId))).toEqual([]);
   });
@@ -137,6 +145,48 @@ describe('OfflineSweep', () => {
     const opened = await openedFor(tenantId);
 
     expect(opened.map((alert) => alert.deviceId)).toEqual([real]);
+  });
+
+  describe('resolving', () => {
+    const statusOf = async (deviceId: string) =>
+      (
+        await pool.query<{ status: string }>('SELECT status FROM alerts WHERE device_id = $1', [
+          deviceId,
+        ])
+      ).rows;
+
+    it('resolves the alert once the device is seen again, and does not reopen it', async () => {
+      const tenantId = await createTenant({ threshold: 30 });
+      const deviceId = await createDevice(tenantId, 120);
+      expect(await openedFor(tenantId)).toHaveLength(1);
+
+      await markSeen(tenantId, deviceId, 2);
+      const { opened, resolved } = await evaluateFor(tenantId);
+
+      expect(resolved.map((alert) => alert.deviceId)).toEqual([deviceId]);
+      expect(opened).toEqual([]);
+      expect(await statusOf(deviceId)).toEqual([{ status: 'resolved' }]);
+    });
+
+    it('keeps the alert open while the device stays silent', async () => {
+      const tenantId = await createTenant({ threshold: 30 });
+      const deviceId = await createDevice(tenantId, 120);
+      expect(await openedFor(tenantId)).toHaveLength(1);
+
+      expect((await evaluateFor(tenantId)).resolved).toEqual([]);
+      expect(await statusOf(deviceId)).toEqual([{ status: 'open' }]);
+    });
+
+    it('resolves the alerts of a rule that was disabled', async () => {
+      const tenantId = await createTenant({ threshold: 30 });
+      const deviceId = await createDevice(tenantId, 120);
+      expect(await openedFor(tenantId)).toHaveLength(1);
+
+      await pool.query('UPDATE alert_rules SET enabled = false WHERE tenant_id = $1', [tenantId]);
+
+      expect((await evaluateFor(tenantId)).resolved).toHaveLength(1);
+      expect(await statusOf(deviceId)).toEqual([{ status: 'resolved' }]);
+    });
   });
 
   it('keeps sweeping other tenants when one fails', async () => {

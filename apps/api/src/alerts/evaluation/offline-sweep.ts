@@ -16,8 +16,9 @@ import {
 } from './alert-evaluation.options.js';
 import {
   AlertEvaluationRepository,
+  type EvaluationResult,
   type OfflineRule,
-  type OpenedAlert,
+  type ResolvedAlert,
   type SilentDevice,
 } from './alert-evaluation.repository.js';
 
@@ -55,27 +56,41 @@ export class OfflineSweep implements OnApplicationBootstrap, BeforeApplicationSh
     await this.timer.stop();
   }
 
-  async sweep(): Promise<OpenedAlert[]> {
+  async sweep(): Promise<EvaluationResult> {
     const now = this.clock.now();
-    const opened: OpenedAlert[] = [];
+    const result: EvaluationResult = {
+      opened: [],
+      resolved: await this.alerts.resolveAlertsOfDisabledRules('device_offline', now),
+    };
     for (const rule of await this.alerts.enabledOfflineRules()) {
       // One tenant failing (e.g. a timeout) must not stop the others from being checked.
       try {
-        opened.push(...(await this.sweepTenant(rule, now)));
+        const tenant = await this.sweepTenant(rule, now);
+        result.opened.push(...tenant.opened);
+        result.resolved.push(...tenant.resolved);
       } catch (error) {
         this.logger.error({ err: error, tenantId: rule.tenantId }, 'Offline sweep failed');
       }
     }
-    return opened;
+    for (const alert of result.resolved) {
+      this.logger.log({ ...alert, kind: 'device_offline' }, 'Alert resolved');
+    }
+    for (const alert of result.opened) {
+      this.logger.log({ ...alert, kind: 'device_offline' }, 'Alert opened');
+    }
+    return result;
   }
 
-  private async sweepTenant(rule: OfflineRule, now: Date): Promise<OpenedAlert[]> {
+  private async sweepTenant(rule: OfflineRule, now: Date): Promise<EvaluationResult> {
+    const key = presenceKey(rule.tenantId);
     // Silent for more than the threshold = last seen strictly before this moment.
     const cutoffMs = now.getTime() - rule.thresholdSeconds * 1000;
-    const members = await this.redis.membersScoredBelow(presenceKey(rule.tenantId), cutoffMs);
+
+    // Resolve first: a device that is back must not count as silent in this same sweep.
+    const resolved = await this.resolveDevicesBack(rule, key, cutoffMs, now);
 
     const silent: SilentDevice[] = [];
-    for (const { value, score } of members) {
+    for (const { value, score } of await this.redis.membersScoredBelow(key, cutoffMs)) {
       // Only the ingestion path writes these, but a bad member must not fail the whole tenant.
       if (!deviceIdSchema.safeParse(value).success) {
         this.logger.warn(
@@ -88,9 +103,30 @@ export class OfflineSweep implements OnApplicationBootstrap, BeforeApplicationSh
     }
 
     const opened = await this.alerts.openOfflineAlerts(rule.tenantId, rule.id, silent, now);
-    for (const alert of opened) {
-      this.logger.log({ ...alert, kind: 'device_offline' }, 'Alert opened');
-    }
-    return opened;
+    return { opened, resolved };
+  }
+
+  /** Resolves the rule's active alerts whose device was seen at or after the cutoff. */
+  private async resolveDevicesBack(
+    rule: OfflineRule,
+    key: string,
+    cutoffMs: number,
+    now: Date,
+  ): Promise<ResolvedAlert[]> {
+    const active = await this.alerts.activeAlerts(rule.tenantId, rule.id);
+    if (active.length === 0) return [];
+    const lastSeen = await this.redis.scoresOf(
+      key,
+      active.map((alert) => alert.deviceId),
+    );
+    const back = active.filter((_alert, index) => {
+      const score = lastSeen[index];
+      return score != null && score >= cutoffMs;
+    });
+    return this.alerts.resolve(
+      rule.tenantId,
+      back.map((alert) => alert.id),
+      now,
+    );
   }
 }

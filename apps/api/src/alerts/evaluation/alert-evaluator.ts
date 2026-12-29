@@ -11,10 +11,10 @@ import {
   ALERT_EVALUATION_OPTIONS,
   type AlertEvaluationOptions,
 } from './alert-evaluation.options.js';
-import { AlertEvaluationRepository, type OpenedAlert } from './alert-evaluation.repository.js';
+import { AlertEvaluationRepository, type EvaluationResult } from './alert-evaluation.repository.js';
 
 /**
- * Checks the disk rules on a timer, not on every heartbeat: the database already holds the newest
+ * Opens and resolves disk alerts on a timer, not on every heartbeat: the database already holds the newest
  * metrics, a changed rule applies at the next tick, and two workers running it at once can't open
  * the same alert twice (see the alerts unique index).
  */
@@ -45,13 +45,21 @@ export class AlertEvaluator implements OnApplicationBootstrap, BeforeApplication
     await this.timer.stop();
   }
 
-  async evaluate(): Promise<OpenedAlert[]> {
+  /** Resolves first, so a condition that just cleared can't keep an alert open for a tick. */
+  async evaluate(): Promise<EvaluationResult> {
     const now = this.clock.now();
     const freshSince = new Date(now.getTime() - this.options.maxMetricAgeMs);
+    const resolved = [
+      ...(await this.alerts.resolveAlertsOfDisabledRules('disk_usage', now)),
+      ...(await this.alerts.resolveClearedDiskAlerts(now, freshSince)),
+    ];
     const opened = await this.alerts.openDiskAlerts(now, freshSince);
+    for (const alert of resolved) {
+      this.logger.log({ ...alert, kind: 'disk_usage' }, 'Alert resolved');
+    }
     for (const alert of opened) {
       this.logger.log({ ...alert, kind: 'disk_usage' }, 'Alert opened');
     }
-    return opened;
+    return { opened, resolved };
   }
 }
