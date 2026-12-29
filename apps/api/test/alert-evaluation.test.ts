@@ -11,7 +11,11 @@ import { startMigratedPostgres, type TestPostgres } from './support/postgres.js'
 
 const NOW = new Date('2026-06-01T12:00:00.000Z');
 const minutesAgo = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000);
-const OPTIONS = { intervalMs: 3_600_000, maxMetricAgeMs: 5 * 60_000 };
+const OPTIONS = {
+  diskIntervalMs: 3_600_000,
+  maxMetricAgeMs: 5 * 60_000,
+  offlineIntervalMs: 3_600_000,
+};
 
 describe('AlertEvaluator', () => {
   const clock: Clock = { now: () => NOW };
@@ -144,7 +148,7 @@ describe('AlertEvaluator', () => {
   it('evaluates on a timer once started, and stops on shutdown', async () => {
     const tenantId = await createTenant({ threshold: 90 });
     const deviceId = await createDevice(tenantId, [1, 99]);
-    const running = new AlertEvaluator(repository, clock, { ...OPTIONS, intervalMs: 20 });
+    const running = new AlertEvaluator(repository, clock, { ...OPTIONS, diskIntervalMs: 20 });
 
     running.onApplicationBootstrap();
     await vi.waitFor(async () => {
