@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isoDate } from './iso-date.js';
 
 /** `device_offline`: silent for longer than `threshold` seconds. `disk_usage`: above `threshold` %. */
 export const ALERT_RULE_KINDS = ['device_offline', 'disk_usage'] as const;
@@ -32,7 +33,7 @@ export const alertRuleSchema = z.object({
   kind: alertRuleKindSchema,
   threshold: z.int(),
   enabled: z.boolean(),
-  updatedAt: z.iso.datetime({ offset: true }).transform((value) => new Date(value)),
+  updatedAt: isoDate,
 });
 
 /** Kinds without a row are simply absent: no rule, no alerts of that kind. */
@@ -41,3 +42,37 @@ export const alertRuleListSchema = z.object({ rules: z.array(alertRuleSchema) })
 export type AlertRuleResponse = z.input<typeof alertRuleSchema>;
 export type AlertRuleListResponse = z.input<typeof alertRuleListSchema>;
 export type AlertRule = z.output<typeof alertRuleSchema>;
+
+/** `active` = open or acknowledged, i.e. not resolved yet. */
+export const ALERT_LIST_STATES = ['active', 'resolved'] as const;
+
+export const alertListQuerySchema = z.object({
+  state: z.enum(ALERT_LIST_STATES).default('active'),
+});
+export type AlertListQuery = z.infer<typeof alertListQuerySchema>;
+
+export const alertSchema = z.object({
+  id: z.uuid(),
+  kind: alertRuleKindSchema,
+  status: z.enum(ALERT_STATUSES),
+  device: z.object({ id: z.uuid(), hostname: z.string() }),
+  /** Percent of disk used, or seconds of silence, when the alert opened. */
+  observedValue: z.number(),
+  openedAt: isoDate,
+  acknowledgedAt: isoDate.nullable(),
+  /** Email of the user who acknowledged it. */
+  acknowledgedBy: z.string().nullable(),
+  resolvedAt: isoDate.nullable(),
+  /** Email of the user who resolved it; null when it resolved by itself or is still active. */
+  resolvedBy: z.string().nullable(),
+});
+
+export const alertListSchema = z.object({
+  alerts: z.array(alertSchema),
+  /** True when there were more alerts than one response holds. */
+  truncated: z.boolean(),
+});
+
+export type AlertResponse = z.input<typeof alertSchema>;
+export type AlertListResponse = z.input<typeof alertListSchema>;
+export type Alert = z.output<typeof alertSchema>;

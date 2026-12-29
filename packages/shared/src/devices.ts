@@ -1,10 +1,8 @@
 import { z } from 'zod';
+import { isoDate } from './iso-date.js';
 
 export const DEVICE_OPERATING_SYSTEMS = ['windows', 'linux', 'darwin'] as const;
 export type DeviceOperatingSystem = (typeof DEVICE_OPERATING_SYSTEMS)[number];
-
-// JSON has no date type: dates travel as ISO 8601 strings and become Date objects when parsed.
-const isoDate = z.iso.datetime({ offset: true }).transform((value) => new Date(value));
 
 export const deviceMetricsSchema = z.object({
   receivedAt: isoDate,
