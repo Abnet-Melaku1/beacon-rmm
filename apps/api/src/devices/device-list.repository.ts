@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service.js';
-import { devices, metrics } from '../database/schema.js';
+import { devices, tenantMetrics } from '../database/schema.js';
 
 @Injectable()
 export class DeviceListRepository {
@@ -10,20 +10,23 @@ export class DeviceListRepository {
   /** The tenant's devices by hostname, each with its newest metrics row (or null). */
   async list(tenantId: string, limit: number) {
     return this.database.withTenant(tenantId, (tx) => {
+      // Through the tenant view: the app has no access to the metrics table itself.
       // LATERAL runs this once per device: "newest row of this device" is one backward step on the
       // (device_id, received_at) primary key, instead of scanning the whole hypertable.
       const latest = tx
         .select({
-          receivedAt: metrics.receivedAt,
-          cpuPercent: metrics.cpuPercent,
-          memoryUsedBytes: metrics.memoryUsedBytes,
-          memoryTotalBytes: metrics.memoryTotalBytes,
-          diskUsedBytes: metrics.diskUsedBytes,
-          diskTotalBytes: metrics.diskTotalBytes,
+          receivedAt: tenantMetrics.receivedAt,
+          cpuPercent: tenantMetrics.cpuPercent,
+          memoryUsedBytes: tenantMetrics.memoryUsedBytes,
+          memoryTotalBytes: tenantMetrics.memoryTotalBytes,
+          diskUsedBytes: tenantMetrics.diskUsedBytes,
+          diskTotalBytes: tenantMetrics.diskTotalBytes,
         })
-        .from(metrics)
-        .where(and(eq(metrics.deviceId, devices.id), eq(metrics.tenantId, devices.tenantId)))
-        .orderBy(desc(metrics.receivedAt))
+        .from(tenantMetrics)
+        .where(
+          and(eq(tenantMetrics.deviceId, devices.id), eq(tenantMetrics.tenantId, devices.tenantId)),
+        )
+        .orderBy(desc(tenantMetrics.receivedAt))
         .limit(1)
         .as('latest');
 

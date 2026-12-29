@@ -11,10 +11,12 @@ import {
   bigint,
   boolean,
   check,
+  doublePrecision,
   foreignKey,
   index,
   integer,
   pgTable,
+  pgView,
   primaryKey,
   real,
   text,
@@ -146,36 +148,37 @@ export const refreshTokens = pgTable(
 // A JS number is exact up to 2^53 bytes (8 PiB), far above any single machine's memory or disk.
 const byteCount = (name: string) => bigint(name, { mode: 'number' }).notNull();
 
-/** A TimescaleDB hypertable; see the create_metrics_hypertable migration. */
-export const metrics = pgTable(
-  'metrics',
-  {
-    tenantId: uuid('tenant_id').notNull(),
-    deviceId: uuid('device_id').notNull(),
-    // Server clock, set once when the API accepts the heartbeat. Agent clocks can't be trusted.
-    receivedAt: timestamp('received_at', { withTimezone: true }).notNull(),
-    cpuPercent: real('cpu_percent').notNull(),
-    memoryUsedBytes: byteCount('memory_used_bytes'),
-    memoryTotalBytes: byteCount('memory_total_bytes'),
-    diskUsedBytes: byteCount('disk_used_bytes'),
-    diskTotalBytes: byteCount('disk_total_bytes'),
-  },
-  (table) => [
-    // Makes queue redelivery harmless: the same heartbeat can't be stored twice.
-    primaryKey({ name: 'metrics_pkey', columns: [table.deviceId, table.receivedAt] }),
-    foreignKey({
-      name: 'metrics_tenant_device_fk',
-      columns: [table.tenantId, table.deviceId],
-      foreignColumns: [devices.tenantId, devices.id],
-    }),
-    check('metrics_cpu_range', sql`${table.cpuPercent} BETWEEN 0 AND 100`),
-    check(
-      'metrics_memory_range',
-      sql`${table.memoryUsedBytes} BETWEEN 0 AND ${table.memoryTotalBytes}`,
-    ),
-    check('metrics_disk_range', sql`${table.diskUsedBytes} BETWEEN 0 AND ${table.diskTotalBytes}`),
-  ],
-);
+const metricColumns = () => ({
+  tenantId: uuid('tenant_id').notNull(),
+  deviceId: uuid('device_id').notNull(),
+  // Server clock, set once when the API accepts the heartbeat. Agent clocks can't be trusted.
+  receivedAt: timestamp('received_at', { withTimezone: true }).notNull(),
+  cpuPercent: real('cpu_percent').notNull(),
+  memoryUsedBytes: byteCount('memory_used_bytes'),
+  memoryTotalBytes: byteCount('memory_total_bytes'),
+  diskUsedBytes: byteCount('disk_used_bytes'),
+  diskTotalBytes: byteCount('disk_total_bytes'),
+});
+
+/**
+ * A TimescaleDB hypertable; see the create_metrics_hypertable migration. Only the system role may
+ * use it: the app reads through `tenantMetrics` (see the add_metric_rollups_and_retention migration).
+ */
+export const metrics = pgTable('metrics', metricColumns(), (table) => [
+  // Makes queue redelivery harmless: the same heartbeat can't be stored twice.
+  primaryKey({ name: 'metrics_pkey', columns: [table.deviceId, table.receivedAt] }),
+  foreignKey({
+    name: 'metrics_tenant_device_fk',
+    columns: [table.tenantId, table.deviceId],
+    foreignColumns: [devices.tenantId, devices.id],
+  }),
+  check('metrics_cpu_range', sql`${table.cpuPercent} BETWEEN 0 AND 100`),
+  check(
+    'metrics_memory_range',
+    sql`${table.memoryUsedBytes} BETWEEN 0 AND ${table.memoryTotalBytes}`,
+  ),
+  check('metrics_disk_range', sql`${table.diskUsedBytes} BETWEEN 0 AND ${table.diskTotalBytes}`),
+]);
 
 const { device_offline: offlineLimits, disk_usage: diskLimits } = ALERT_RULE_THRESHOLDS;
 
@@ -279,3 +282,28 @@ export const alerts = pgTable(
     ),
   ],
 );
+
+// The views below are created by hand in add_metric_rollups_and_retention; `.existing()` tells
+// drizzle-kit not to manage them. Each shows only the current tenant's rows (current_tenant_id()).
+
+/** Raw metrics of the current tenant. */
+export const tenantMetrics = pgView('tenant_metrics', metricColumns()).existing();
+
+const rollupColumns = () => ({
+  tenantId: uuid('tenant_id').notNull(),
+  deviceId: uuid('device_id').notNull(),
+  bucket: timestamp('bucket', { withTimezone: true }).notNull(),
+  cpuAvg: doublePrecision('cpu_avg').notNull(),
+  cpuMax: doublePrecision('cpu_max').notNull(),
+  memoryUsedAvg: doublePrecision('memory_used_avg').notNull(),
+  memoryTotalMax: byteCount('memory_total_max'),
+  diskUsedAvg: doublePrecision('disk_used_avg').notNull(),
+  diskTotalMax: byteCount('disk_total_max'),
+  samples: bigint('samples', { mode: 'number' }).notNull(),
+});
+
+/** One row per device and minute (continuous aggregate metrics_1m), current tenant only. */
+export const tenantMetrics1m = pgView('tenant_metrics_1m', rollupColumns()).existing();
+
+/** One row per device and hour (continuous aggregate metrics_1h), current tenant only. */
+export const tenantMetrics1h = pgView('tenant_metrics_1h', rollupColumns()).existing();

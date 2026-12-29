@@ -57,6 +57,20 @@
       "when": 1798574509010,
       "tag": "0007_add_alert_lifecycle",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798576961551,
+      "tag": "0008_add_metric_rollups_and_retention",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798577516998,
+      "tag": "0009_plain_tenant_metrics_view",
+      "breakpoints": true
     }
   ]
 }

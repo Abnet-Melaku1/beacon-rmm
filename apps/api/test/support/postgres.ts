@@ -20,6 +20,12 @@ export async function startMigratedPostgres(): Promise<TestPostgres> {
 
   const pool = new pg.Pool({ connectionString: url });
   await migrate(drizzle(pool), { migrationsFolder: 'migrations' });
+  // Timescale's background jobs (retention, rollup refresh) would otherwise run at random moments
+  // and drop or change test data, e.g. rows dated by a fixed test clock months ago. A test that
+  // needs one runs it explicitly with CALL run_job(...) or refresh_continuous_aggregate(...).
+  await pool.query(
+    "SELECT alter_job(job_id, scheduled => false) FROM timescaledb_information.jobs WHERE proc_schema = '_timescaledb_functions' AND proc_name LIKE 'policy_%'",
+  );
   await pool.end();
 
   return {

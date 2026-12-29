@@ -6,14 +6,17 @@ import { startMigratedPostgres, type TestPostgres } from './support/postgres.js'
 // https://www.postgresql.org/docs/18/errcodes-appendix.html
 const INSUFFICIENT_PRIVILEGE = { code: '42501' };
 
+// Tables with row-level security, and the views that stand in for the metrics objects.
 const TENANT_TABLES = [
   'tenants',
   'devices',
   'enrollment_tokens',
   'users',
-  'metrics',
   'alert_rules',
   'alerts',
+  'tenant_metrics',
+  'tenant_metrics_1m',
+  'tenant_metrics_1h',
 ] as const;
 
 /** Talks to Postgres in SQL, as the roles the migration created; no application code involved. */
@@ -110,18 +113,56 @@ describe('row-level security', () => {
     return rows.map((row) => row.id);
   }
 
-  it('turns on row-level security for every table, also for the table owner', async () => {
-    const { rows } = await owner.query(
-      `SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class
+  it('protects every table with row-level security, or keeps it away from the app', async () => {
+    // Timescale rules out RLS on metrics (see the rollups migration): those tables must instead
+    // be closed to the app entirely, and reached only through the tenant views.
+    const { rows } = await owner.query<{ relname: string; has_rls: boolean; app_access: boolean }>(
+      `SELECT relname,
+         relrowsecurity AND relforcerowsecurity AS has_rls,
+         has_table_privilege('beacon_app', oid, 'SELECT, INSERT, UPDATE, DELETE') AS app_access
+       FROM pg_class
        WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p') ORDER BY relname`,
     );
 
     expect(rows.length).toBeGreaterThan(0);
     for (const row of rows) {
-      expect(row, 'a new table needs ENABLE and FORCE ROW LEVEL SECURITY').toMatchObject({
-        relrowsecurity: true,
-        relforcerowsecurity: true,
-      });
+      expect(
+        row,
+        'a new table needs ENABLE and FORCE ROW LEVEL SECURITY, or no grant to beacon_app',
+      ).toSatisfy(
+        (table: { has_rls: boolean; app_access: boolean }) => table.has_rls || !table.app_access,
+      );
+    }
+    expect(rows.find((row) => row.relname === 'metrics')).toMatchObject({ app_access: false });
+  });
+
+  it('filters every view the app may read by the current tenant', async () => {
+    const { rows } = await owner.query<{ viewname: string; definition: string }>(
+      // By oid, not name: a bare name would be looked up in other schemas too.
+      `SELECT relname AS viewname, pg_get_viewdef(oid) AS definition FROM pg_class
+       WHERE relnamespace = 'public'::regnamespace AND relkind = 'v'
+         AND has_table_privilege('beacon_app', oid, 'SELECT')`,
+    );
+
+    expect(rows.map((row) => row.viewname).sort()).toEqual([
+      'tenant_metrics',
+      'tenant_metrics_1h',
+      'tenant_metrics_1m',
+    ]);
+    for (const view of rows) {
+      expect(view.definition, view.viewname).toContain('current_tenant_id()');
+    }
+  });
+
+  it('keeps the raw metrics, their chunks and the rollups away from the app', async () => {
+    const { rows } = await owner.query<{ chunk: string }>(
+      "SELECT show_chunks('metrics')::text AS chunk LIMIT 1",
+    );
+    for (const relation of ['metrics', 'metrics_1m', 'metrics_1h', rows[0]?.chunk ?? '']) {
+      await expect(
+        asApp(tenantA.tenantId, (client) => client.query(`SELECT 1 FROM ${relation} LIMIT 1`)),
+        relation,
+      ).rejects.toMatchObject(INSUFFICIENT_PRIVILEGE);
     }
   });
 
@@ -164,7 +205,7 @@ describe('row-level security', () => {
     const changed = await asApp(tenantA.tenantId, async (client) => [
       (await client.query("UPDATE devices SET hostname = 'x' WHERE id = $1", [tenantB.deviceId]))
         .rowCount,
-      (await client.query('DELETE FROM metrics WHERE device_id = $1', [tenantB.deviceId])).rowCount,
+      (await client.query('DELETE FROM alerts WHERE device_id = $1', [tenantB.deviceId])).rowCount,
     ]);
     expect(changed).toEqual([0, 0]);
   });
