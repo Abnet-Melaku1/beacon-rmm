@@ -115,7 +115,17 @@ export function createApiClient({
     await lock('beacon-refresh', () => send('/v1/auth/logout', { method: 'POST' }));
   }
 
-  return { request, login, logout };
+  /**
+   * A token for a connection that can't use request(), like the live-update socket. `renew` gets a
+   * new one even if this tab has one: the server just said it expired.
+   */
+  async function token({ renew = false } = {}): Promise<string> {
+    if ((renew || accessToken === null) && !(await refresh())) throw new NotLoggedInError();
+    if (accessToken === null) throw new NotLoggedInError();
+    return accessToken;
+  }
+
+  return { request, login, logout, token };
 }
 
 export type ApiClient = ReturnType<typeof createApiClient>;

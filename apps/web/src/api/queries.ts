@@ -1,5 +1,6 @@
 import {
   deviceListSchema,
+  EVENTS_PATH,
   metricHistorySchema,
   type MetricRange,
   type UserProfile,
@@ -12,14 +13,22 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 import { ApiError, createApiClient, NotLoggedInError } from './client.js';
+import { type LiveStatus, startLiveUpdates } from './live-updates.js';
 
 export const api = createApiClient();
 
 const ME_KEY = ['me'] as const;
 
-/** Matches the agents' heartbeat interval: polling faster would only show the same data. */
+/** Without live updates: the agents' heartbeat interval, since polling faster shows the same data. */
 const DEVICE_REFRESH_MS = 10_000;
+
+/** With live updates, a slow poll only in case an event was lost on the way. */
+const LIVE_SAFETY_REFRESH_MS = 60_000;
+
+/** Never refetch in a tighter loop than this, whatever the server says. */
+const MIN_REFRESH_MS = 250;
 
 /** The finest chart bucket is one minute, so polling more often would show the same points. */
 const HISTORY_REFRESH_MS = 60_000;
@@ -82,11 +91,56 @@ export function useLogout() {
   });
 }
 
-export function useDevices() {
+/**
+ * Keeps the live-update socket open while mounted. Events only say what changed; the matching
+ * queries refetch it. `ready` (on every (re)connect) refetches everything, since events sent while
+ * the socket was down are lost.
+ */
+export function useLiveUpdates(): LiveStatus {
+  const queryClient = useQueryClient();
+  const [status, setStatus] = useState<LiveStatus>('connecting');
+
+  useEffect(() => {
+    const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return startLiveUpdates({
+      url: `${scheme}//${window.location.host}${EVENTS_PATH}`,
+      token: (options) => api.token(options),
+      onStatus: setStatus,
+      onLoggedOut: () => {
+        queryClient.setQueryData(ME_KEY, null);
+      },
+      onMessage: (message) => {
+        switch (message.type) {
+          case 'ready':
+            void queryClient.invalidateQueries();
+            break;
+          case 'devices.changed':
+            // Exact: the charts' keys start with 'devices' too, and change only once a minute.
+            void queryClient.invalidateQueries({ queryKey: ['devices'], exact: true });
+            break;
+          case 'alerts.changed':
+            void queryClient.invalidateQueries({ queryKey: ['alerts'] });
+            break;
+        }
+      },
+    });
+  }, [queryClient]);
+
+  return status;
+}
+
+export function useDevices(isLive: boolean) {
   return useQuery({
     queryKey: ['devices'],
     queryFn: () => api.request('/v1/devices', deviceListSchema),
-    refetchInterval: DEVICE_REFRESH_MS,
+    // A device going silent sends no event, so refetch when the server says one turns offline.
+    refetchInterval: (query) => {
+      const fallback = isLive ? LIVE_SAFETY_REFRESH_MS : DEVICE_REFRESH_MS;
+      const statusChange = query.state.data?.statusChangesInMs;
+      return statusChange == null
+        ? fallback
+        : Math.min(fallback, Math.max(MIN_REFRESH_MS, statusChange));
+    },
   });
 }
 

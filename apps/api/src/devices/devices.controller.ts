@@ -1,9 +1,11 @@
 import type { DeviceListResponse } from '@beacon/shared';
-import { Controller, Get, UseGuards } from '@nestjs/common';
+import { Controller, Get, Inject, UseGuards } from '@nestjs/common';
 import type { UserIdentity } from '../auth/access-token.service.js';
 import { CurrentUser, UserAuthGuard } from '../auth/user-auth.guard.js';
 import { DomainError } from '../http/domain-error.js';
+import { msUntilOffline } from '../presence/presence.js';
 import { PresenceService } from '../presence/presence.service.js';
+import { CLOCK, type Clock } from '../time/clock.js';
 import { DeviceListRepository } from './device-list.repository.js';
 
 /** Until the list is paginated, one response returns at most this many devices. */
@@ -23,6 +25,7 @@ export class DevicesController {
   constructor(
     private readonly deviceList: DeviceListRepository,
     private readonly presence: PresenceService,
+    @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
   @Get()
@@ -41,8 +44,14 @@ export class DevicesController {
         throw new PresenceUnavailableError(error);
       });
 
+    const now = this.clock.now();
+    const untilOffline = [...presence.values()]
+      .filter((status) => status.isOnline && status.lastSeenAt !== null)
+      .map((status) => msUntilOffline(status.lastSeenAt?.getTime() ?? 0, now));
+
     return {
       truncated: rows.length > DEVICE_LIST_LIMIT,
+      statusChangesInMs: untilOffline.length > 0 ? Math.min(...untilOffline) : null,
       devices: page.map(({ latest, enrolledAt, ...device }) => {
         const status = presence.get(device.id);
         return {

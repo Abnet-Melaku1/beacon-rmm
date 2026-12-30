@@ -149,6 +149,24 @@ describe('api client', () => {
     );
   });
 
+  it('hands out its token, and a new one when asked to renew', async () => {
+    let issued = 0;
+    const api = fakeApi({ refresh: () => tokenResponse(`token-${String(++issued)}`) });
+    const client = createApiClient({ fetch: api.fetch });
+
+    await expect(client.token()).resolves.toBe('token-1');
+    await expect(client.token()).resolves.toBe('token-1');
+    await expect(client.token({ renew: true })).resolves.toBe('token-2');
+    expect(api.paths()).toEqual(['/v1/auth/refresh', '/v1/auth/refresh']);
+  });
+
+  it('has no token to hand out when the session is gone', async () => {
+    const api = fakeApi({ refresh: () => json(401, { detail: 'log in again' }) });
+    const client = createApiClient({ fetch: api.fetch });
+
+    await expect(client.token()).rejects.toBeInstanceOf(NotLoggedInError);
+  });
+
   it('forgets the access token on logout', async () => {
     const api = fakeApi({});
     const client = createApiClient({ fetch: api.fetch });

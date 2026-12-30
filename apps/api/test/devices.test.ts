@@ -101,6 +101,8 @@ describe('GET /v1/devices', () => {
     // The dashboard parses with the shared schema; the API's output has to pass it.
     expect(deviceListSchema.safeParse(body).success).toBe(true);
     expect(body.truncated).toBe(false);
+    // The online device, seen 10 s ago, turns offline 30 s after that unless it sends again.
+    expect(body.statusChangesInMs).toBe(20_001);
     expect(body.devices.map((device) => device.hostname)).toEqual([
       'a-offline',
       'b-online',
@@ -137,6 +139,8 @@ describe('GET /v1/devices', () => {
     const body = (await list(mine)).json<DeviceListResponse>();
 
     expect(body.devices.map((device) => device.hostname)).toEqual(['mine']);
+    // Nothing online: nothing will turn offline.
+    expect(body.statusChangesInMs).toBeNull();
   });
 
   it('answers 401 without a token', async () => {

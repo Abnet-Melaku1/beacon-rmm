@@ -15,6 +15,12 @@ export interface DevicePresence {
   lastSeenAt: Date | null;
 }
 
+/** How long until a device last seen at `lastSeenMs` counts as offline; 0 if it already does. */
+export function msUntilOffline(lastSeenMs: number, now: Date): number {
+  // +1: a device exactly OFFLINE_AFTER_MS silent is still online (see toPresence).
+  return Math.max(0, lastSeenMs + OFFLINE_AFTER_MS - now.getTime() + 1);
+}
+
 export function toPresence(lastSeenMs: number | null, now: Date): DevicePresence {
   if (lastSeenMs === null) return { isOnline: false, lastSeenAt: null };
   return {

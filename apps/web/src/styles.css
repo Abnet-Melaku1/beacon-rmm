@@ -153,6 +153,26 @@ tbody tr:last-child > * {
   color: var(--offline);
 }
 
+/* Text says the state; the dot only repeats it. Muted, so it doesn't compete with device status. */
+.live-status {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.live-status::before {
+  content: '';
+  display: inline-block;
+  width: 0.45rem;
+  height: 0.45rem;
+  margin-right: 0.35rem;
+  border-radius: 50%;
+  background: var(--offline);
+}
+
+.live-status.live::before {
+  background: var(--online);
+}
+
 .usage {
   display: flex;
   align-items: center;

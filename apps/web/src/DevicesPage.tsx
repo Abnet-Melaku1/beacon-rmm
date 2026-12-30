@@ -1,7 +1,8 @@
 import type { DeviceSummary, UserProfile } from '@beacon/shared';
 import { useEffect, useState } from 'react';
 import { ApiError } from './api/client.js';
-import { useDevices, useLogout } from './api/queries.js';
+import type { LiveStatus } from './api/live-updates.js';
+import { useDevices, useLiveUpdates, useLogout } from './api/queries.js';
 import { DeviceDetail } from './DeviceDetail.js';
 import { formatAgo, formatBytes, percentOf } from './format.js';
 
@@ -94,8 +95,8 @@ function DeviceRow({
   );
 }
 
-function DeviceTable({ onSelect }: { onSelect: SelectDevice }) {
-  const devices = useDevices();
+function DeviceTable({ isLive, onSelect }: { isLive: boolean; onSelect: SelectDevice }) {
+  const devices = useDevices(isLive);
   const now = useNow(5000);
 
   if (devices.isPending) return <p className="muted">Loading devices…</p>;
@@ -147,14 +148,24 @@ function DeviceTable({ onSelect }: { onSelect: SelectDevice }) {
   );
 }
 
+const LIVE_LABELS: Record<LiveStatus, string> = {
+  connecting: 'Connecting…',
+  live: 'Live',
+  offline: 'Reconnecting…',
+};
+
 export function DevicesPage({ user }: { user: UserProfile }) {
   const logout = useLogout();
+  const live = useLiveUpdates();
   const [selected, setSelected] = useState<DeviceSummary | null>(null);
   return (
     <main className="page">
       <header className="topbar">
         <h1>Devices</h1>
         <div className="account">
+          <span className={`live-status ${live}`} role="status">
+            {LIVE_LABELS[live]}
+          </span>
           <span>
             {user.email} <span className="muted">({user.role})</span>
           </span>
@@ -170,7 +181,7 @@ export function DevicesPage({ user }: { user: UserProfile }) {
         </div>
       </header>
       {selected === null ? (
-        <DeviceTable onSelect={setSelected} />
+        <DeviceTable isLive={live === 'live'} onSelect={setSelected} />
       ) : (
         <DeviceDetail
           deviceId={selected.id}

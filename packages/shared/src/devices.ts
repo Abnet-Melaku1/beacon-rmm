@@ -29,6 +29,12 @@ export const deviceListSchema = z.object({
   devices: z.array(deviceSummarySchema),
   /** True when the tenant has more devices than one response returns. */
   truncated: z.boolean(),
+  /**
+   * In how many ms the first online device turns offline if it sends nothing more; null when none
+   * is online. Going silent sends no event, so the dashboard refetches at that moment. Relative,
+   * so a wrong clock in the browser doesn't matter.
+   */
+  statusChangesInMs: z.number().int().nonnegative().nullable(),
 });
 
 /** What the API sends: dates as strings. */
