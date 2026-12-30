@@ -2,3 +2,4 @@
 export * from './alerts.js';
 export * from './auth.js';
 export * from './devices.js';
+export * from './events.js';

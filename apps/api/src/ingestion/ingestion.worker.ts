@@ -11,6 +11,7 @@ import {
   type HeartbeatMessage,
   heartbeatMessageSchema,
 } from '../heartbeats/heartbeat-message.js';
+import { TenantEventPublisher } from '../events/tenant-events.js';
 import { HeartbeatStream, type StreamEntry } from './heartbeat-stream.js';
 import { INGESTION_OPTIONS, type IngestionOptions } from './ingestion.options.js';
 import { isRejectedRow, MetricsRepository } from './metrics.repository.js';
@@ -33,6 +34,7 @@ export class IngestionWorker implements OnApplicationBootstrap, BeforeApplicatio
   constructor(
     private readonly stream: HeartbeatStream,
     private readonly metrics: MetricsRepository,
+    private readonly events: TenantEventPublisher,
     @Inject(INGESTION_OPTIONS) private readonly options: IngestionOptions,
   ) {}
 
@@ -98,6 +100,11 @@ export class IngestionWorker implements OnApplicationBootstrap, BeforeApplicatio
 
     await this.stream.acknowledge(entries.map(({ id }) => id));
     this.logger.debug({ count: parsed.length }, 'Heartbeats stored');
+    // One event per tenant per batch, not per heartbeat. A dead-lettered row still sends one: harmless.
+    await this.events.publish(
+      parsed.map(({ heartbeat }) => heartbeat.tenantId),
+      'devices.changed',
+    );
   }
 
   private async insertOneByOne(parsed: ParsedEntry[]): Promise<void> {

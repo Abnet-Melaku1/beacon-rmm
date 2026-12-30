@@ -8,6 +8,7 @@ import {
   HEARTBEAT_STREAM,
   type HeartbeatMessage,
 } from '../src/heartbeats/heartbeat-message.js';
+import { tenantEventsChannel } from '../src/events/tenant-events.js';
 import { createWorker } from '../src/worker-app.js';
 import { testEnv } from './support/env.js';
 import { startMigratedPostgres, type TestPostgres } from './support/postgres.js';
@@ -99,6 +100,26 @@ describe('ingestion worker', () => {
     await waitForEmptyStream();
     const { rows } = await pool.query('SELECT * FROM metrics LIMIT 1');
     expect(rows[0]).toMatchObject({ tenant_id: tenantId, device_id: deviceId, cpu_percent: 12.5 });
+  });
+
+  it("tells the tenant's dashboards once the heartbeats are stored", async () => {
+    const storedWhenTold: number[] = [];
+    const subscriber = redisClient.duplicate();
+    await subscriber.connect();
+    try {
+      await subscriber.subscribe(tenantEventsChannel(tenantId), (message) => {
+        expect(message).toBe('{"type":"devices.changed"}');
+        void storedRows().then((count) => storedWhenTold.push(count));
+      });
+      await enqueue(heartbeat());
+
+      // The worker publishes only after the batch is committed and acknowledged.
+      await vi.waitFor(() => {
+        expect(storedWhenTold).toEqual([1]);
+      });
+    } finally {
+      subscriber.destroy();
+    }
   });
 
   it('stores a redelivered heartbeat only once', async () => {

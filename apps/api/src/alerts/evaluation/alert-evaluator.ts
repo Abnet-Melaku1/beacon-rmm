@@ -5,6 +5,7 @@ import {
   Logger,
   type OnApplicationBootstrap,
 } from '@nestjs/common';
+import { TenantEventPublisher } from '../../events/tenant-events.js';
 import { CLOCK, type Clock } from '../../time/clock.js';
 import { PeriodicTask } from '../../time/periodic-task.js';
 import {
@@ -25,6 +26,7 @@ export class AlertEvaluator implements OnApplicationBootstrap, BeforeApplication
 
   constructor(
     private readonly alerts: AlertEvaluationRepository,
+    private readonly events: TenantEventPublisher,
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(ALERT_EVALUATION_OPTIONS) private readonly options: AlertEvaluationOptions,
   ) {
@@ -60,6 +62,10 @@ export class AlertEvaluator implements OnApplicationBootstrap, BeforeApplication
     for (const alert of opened) {
       this.logger.log({ ...alert, kind: 'disk_usage' }, 'Alert opened');
     }
+    await this.events.publish(
+      [...resolved, ...opened].map((alert) => alert.tenantId),
+      'alerts.changed',
+    );
     return { opened, resolved };
   }
 }

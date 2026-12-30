@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AlertEvaluationRepository } from '../src/alerts/evaluation/alert-evaluation.repository.js';
 import { AlertEvaluator } from '../src/alerts/evaluation/alert-evaluator.js';
 import { DatabaseService } from '../src/database/database.service.js';
+import type { TenantEventPublisher } from '../src/events/tenant-events.js';
 import type { Clock } from '../src/time/clock.js';
 import { testEnv } from './support/env.js';
 import { startMigratedPostgres, type TestPostgres } from './support/postgres.js';
@@ -39,8 +40,11 @@ describe('AlertEvaluator', () => {
     await postgres.stop();
   });
 
+  const publish = vi.fn<TenantEventPublisher['publish']>(() => Promise.resolve());
+  const events = { publish } as unknown as TenantEventPublisher;
+
   // Not started: each test calls evaluate() itself, so nothing runs on a timer behind its back.
-  const evaluator = () => new AlertEvaluator(repository, clock, OPTIONS);
+  const evaluator = () => new AlertEvaluator(repository, events, clock, OPTIONS);
 
   const createTenant = async (diskRule?: { threshold: number; enabled?: boolean }) => {
     const tenantId = randomUUID();
@@ -183,7 +187,7 @@ describe('AlertEvaluator', () => {
       expect(await openedFor(tenantId)).toHaveLength(1);
 
       const later: Clock = { now: () => new Date(NOW.getTime() + 60 * 60_000) };
-      await new AlertEvaluator(repository, later, OPTIONS).evaluate();
+      await new AlertEvaluator(repository, events, later, OPTIONS).evaluate();
 
       expect(await alertStatuses(deviceId)).toEqual([{ status: 'open', resolved_by: null }]);
     });
@@ -221,10 +225,30 @@ describe('AlertEvaluator', () => {
     });
   });
 
+  it('tells the dashboards of tenants whose alerts changed, after the change', async () => {
+    const tenantId = await createTenant({ threshold: 90 });
+    const deviceId = await createDevice(tenantId, [1, 95]);
+    publish.mockImplementationOnce(async () => {
+      // Published after the commit: a dashboard refetching right now must already see the alert.
+      expect(await alertStatuses(deviceId)).toEqual([{ status: 'open', resolved_by: null }]);
+    });
+
+    await evaluator().evaluate();
+    const [tenants, type] = publish.mock.lastCall ?? [[], undefined];
+    expect(type).toBe('alerts.changed');
+    expect([...tenants]).toContain(tenantId);
+
+    await evaluator().evaluate();
+    expect([...(publish.mock.lastCall?.[0] ?? [])]).not.toContain(tenantId);
+  });
+
   it('evaluates on a timer once started, and stops on shutdown', async () => {
     const tenantId = await createTenant({ threshold: 90 });
     const deviceId = await createDevice(tenantId, [1, 99]);
-    const running = new AlertEvaluator(repository, clock, { ...OPTIONS, diskIntervalMs: 20 });
+    const running = new AlertEvaluator(repository, events, clock, {
+      ...OPTIONS,
+      diskIntervalMs: 20,
+    });
 
     running.onApplicationBootstrap();
     await vi.waitFor(async () => {

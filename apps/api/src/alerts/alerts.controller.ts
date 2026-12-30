@@ -19,6 +19,7 @@ import { z } from 'zod';
 import type { UserIdentity } from '../auth/access-token.service.js';
 import { MinimumRole } from '../auth/roles.js';
 import { CurrentUser, UserAuthGuard } from '../auth/user-auth.guard.js';
+import { TenantEventPublisher } from '../events/tenant-events.js';
 import { DomainError } from '../http/domain-error.js';
 import { CLOCK, type Clock } from '../time/clock.js';
 import { AlertsRepository } from './alerts.repository.js';
@@ -58,6 +59,7 @@ const alertIdSchema = z.uuid();
 export class AlertsController {
   constructor(
     private readonly alerts: AlertsRepository,
+    private readonly events: TenantEventPublisher,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
@@ -90,6 +92,7 @@ export class AlertsController {
     );
     if (result.outcome === 'not_found') throw new AlertNotFoundError();
     if (result.outcome === 'already_resolved') throw new AlertAlreadyResolvedError();
+    if (result.outcome === 'changed') await this.events.publish([user.tenantId], 'alerts.changed');
     return toResponse(result.alert);
   }
 
@@ -106,6 +109,7 @@ export class AlertsController {
   ): Promise<AlertResponse> {
     const result = await this.alerts.resolve(user.tenantId, alertId, user.userId, this.clock.now());
     if (result.outcome === 'not_found') throw new AlertNotFoundError();
+    if (result.outcome === 'changed') await this.events.publish([user.tenantId], 'alerts.changed');
     return toResponse(result.alert);
   }
 }

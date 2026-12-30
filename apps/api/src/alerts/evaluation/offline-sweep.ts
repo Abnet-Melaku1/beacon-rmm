@@ -8,6 +8,7 @@ import {
 import { z } from 'zod';
 import { presenceKey } from '../../presence/presence.js';
 import { RedisService } from '../../redis/redis.service.js';
+import { TenantEventPublisher } from '../../events/tenant-events.js';
 import { CLOCK, type Clock } from '../../time/clock.js';
 import { PeriodicTask } from '../../time/periodic-task.js';
 import {
@@ -37,6 +38,7 @@ export class OfflineSweep implements OnApplicationBootstrap, BeforeApplicationSh
   constructor(
     private readonly alerts: AlertEvaluationRepository,
     private readonly redis: RedisService,
+    private readonly events: TenantEventPublisher,
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(ALERT_EVALUATION_OPTIONS) options: AlertEvaluationOptions,
   ) {
@@ -78,6 +80,10 @@ export class OfflineSweep implements OnApplicationBootstrap, BeforeApplicationSh
     for (const alert of result.opened) {
       this.logger.log({ ...alert, kind: 'device_offline' }, 'Alert opened');
     }
+    await this.events.publish(
+      [...result.resolved, ...result.opened].map((alert) => alert.tenantId),
+      'alerts.changed',
+    );
     return result;
   }
 

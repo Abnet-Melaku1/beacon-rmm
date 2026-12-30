@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AlertEvaluationRepository } from '../src/alerts/evaluation/alert-evaluation.repository.js';
 import { OfflineSweep } from '../src/alerts/evaluation/offline-sweep.js';
 import { DatabaseService } from '../src/database/database.service.js';
+import { TenantEventPublisher, tenantEventsChannel } from '../src/events/tenant-events.js';
 import { presenceKey } from '../src/presence/presence.js';
 import { RedisService } from '../src/redis/redis.service.js';
 import type { Clock } from '../src/time/clock.js';
@@ -43,7 +44,13 @@ describe('OfflineSweep', () => {
     redisService.onModuleInit();
     await vi.waitFor(() => redisService.ping());
     // Not started: each test calls sweep() itself.
-    sweep = new OfflineSweep(new AlertEvaluationRepository(database), redisService, clock, OPTIONS);
+    sweep = new OfflineSweep(
+      new AlertEvaluationRepository(database),
+      redisService,
+      new TenantEventPublisher(redisService),
+      clock,
+      OPTIONS,
+    );
   });
 
   afterAll(async () => {
@@ -187,6 +194,30 @@ describe('OfflineSweep', () => {
       expect((await evaluateFor(tenantId)).resolved).toHaveLength(1);
       expect(await statusOf(deviceId)).toEqual([{ status: 'resolved' }]);
     });
+  });
+
+  it("publishes alerts.changed on the tenant's channel when its alerts change", async () => {
+    const tenantId = await createTenant({ threshold: 60 });
+    await createDevice(tenantId, 90);
+    const received: string[] = [];
+    const subscriber = redisClient.duplicate();
+    await subscriber.connect();
+    try {
+      await subscriber.subscribe(tenantEventsChannel(tenantId), (message) =>
+        received.push(message),
+      );
+      await sweep.sweep();
+      await vi.waitFor(() => {
+        expect(received).toEqual(['{"type":"alerts.changed"}']);
+      });
+
+      // Nothing changed: no event. A ping round trip lets any stray message arrive first.
+      await sweep.sweep();
+      await redisClient.ping();
+      expect(received).toHaveLength(1);
+    } finally {
+      subscriber.destroy();
+    }
   });
 
   it('keeps sweeping other tenants when one fails', async () => {

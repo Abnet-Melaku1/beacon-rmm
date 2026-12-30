@@ -70,6 +70,11 @@ export class RedisService implements OnModuleInit, OnApplicationShutdown {
     return this.client.zRangeWithScores(key, '-inf', `(${String(maxExclusive)}`, { BY: 'SCORE' });
   }
 
+  /** Returns how many subscribers received it (on this Redis); 0 is normal when nobody listens. */
+  publish(channel: string, message: string): Promise<number> {
+    return this.client.publish(channel, message);
+  }
+
   onApplicationShutdown(): void {
     this.client.destroy();
   }
