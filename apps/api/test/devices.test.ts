@@ -32,7 +32,7 @@ describe('GET /v1/devices', () => {
     // The last test stops Redis on purpose; without a listener that would crash the run.
     redisClient.on('error', () => undefined);
     await redisClient.connect();
-    app = await createApp(testEnv({ DATABASE_URL: postgres.url, REDIS_URL: redis.url }), clock);
+    app = await createApp(testEnv({ DATABASE_URL: postgres.url, REDIS_URL: redis.url }), { clock });
     app.useLogger(false);
     await app.init();
     tokens = app.get(AccessTokenService);

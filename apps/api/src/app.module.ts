@@ -7,14 +7,21 @@ import { HealthModule } from './health/health.module.js';
 import { HeartbeatsModule } from './heartbeats/heartbeats.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { HttpModule } from './http/http.module.js';
+import { LiveUpdatesModule } from './live-updates/live-updates.module.js';
+import type { LiveUpdatesOptions } from './live-updates/live-updates.options.js';
 import { createLoggerModule } from './logging/logger.module.js';
 import { PresenceModule } from './presence/presence.module.js';
 import { type Clock, ClockModule } from './time/clock.js';
 import { UsersModule } from './users/users.module.js';
 
+export interface AppOptions {
+  clock?: Clock;
+  liveUpdates?: Partial<LiveUpdatesOptions>;
+}
+
 @Module({})
 export class AppModule {
-  static forRoot(env: Env, clock?: Clock): DynamicModule {
+  static forRoot(env: Env, { clock, liveUpdates }: AppOptions = {}): DynamicModule {
     return {
       module: AppModule,
       imports: [
@@ -29,6 +36,7 @@ export class AppModule {
         AuthModule,
         UsersModule,
         AlertsModule,
+        LiveUpdatesModule.forRoot(liveUpdates),
       ],
     };
   }

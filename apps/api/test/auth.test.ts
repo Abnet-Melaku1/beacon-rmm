@@ -24,7 +24,7 @@ describe('auth', () => {
   beforeAll(async () => {
     postgres = await startMigratedPostgres();
     pool = new pg.Pool({ connectionString: postgres.url });
-    app = await createApp(testEnv({ DATABASE_URL: postgres.url }), clock);
+    app = await createApp(testEnv({ DATABASE_URL: postgres.url }), { clock });
     app.useLogger(false);
     await app.init();
     passwordHash = await hashPassword(PASSWORD);

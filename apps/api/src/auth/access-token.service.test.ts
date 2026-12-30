@@ -31,6 +31,16 @@ describe('AccessTokenService', () => {
     await expect(tokens.verify(token)).resolves.toEqual(USER);
   });
 
+  it('tells when a token expires', async () => {
+    const tokens = service(settableClock(new Date('2026-06-01T12:00:00Z')).clock);
+    const { token } = await tokens.issue(USER);
+
+    await expect(tokens.verifyWithExpiry(token)).resolves.toEqual({
+      user: USER,
+      expiresAt: new Date('2026-06-01T12:15:00Z'),
+    });
+  });
+
   it('rejects a token once it has expired', async () => {
     const { clock, advance } = settableClock();
     const tokens = service(clock);

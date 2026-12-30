@@ -22,7 +22,7 @@ describe('GET /v1/devices/:id/metrics', () => {
   beforeAll(async () => {
     postgres = await startMigratedPostgres();
     pool = new pg.Pool({ connectionString: postgres.url });
-    app = await createApp(testEnv({ DATABASE_URL: postgres.url }), clock);
+    app = await createApp(testEnv({ DATABASE_URL: postgres.url }), { clock });
     await app.init();
     tokens = app.get(AccessTokenService);
   });

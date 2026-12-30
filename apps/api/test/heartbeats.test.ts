@@ -42,7 +42,7 @@ describe('POST /v1/heartbeats', () => {
     pool = new pg.Pool({ connectionString: postgres.url });
     redisClient = createClient({ url: redis.url });
     await redisClient.connect();
-    app = await createApp(testEnv({ DATABASE_URL: postgres.url, REDIS_URL: redis.url }), clock);
+    app = await createApp(testEnv({ DATABASE_URL: postgres.url, REDIS_URL: redis.url }), { clock });
     await app.init();
     // Redis connects in the background.
     await vi.waitFor(async () => {

@@ -21,6 +21,11 @@ export interface UserIdentity {
   readonly role: UserRole;
 }
 
+export interface VerifiedAccessToken {
+  readonly user: UserIdentity;
+  readonly expiresAt: Date;
+}
+
 export interface AccessToken {
   readonly token: string;
   readonly expiresIn: number;
@@ -28,6 +33,7 @@ export interface AccessToken {
 
 // A valid signature proves we wrote the token, not that it has the shape this version expects.
 const claimsSchema = z.object({
+  exp: z.number(),
   sub: z.uuid(),
   tid: z.uuid(),
   role: z.enum(USER_ROLES),
@@ -66,6 +72,11 @@ export class AccessTokenService {
   }
 
   async verify(token: string | undefined): Promise<UserIdentity> {
+    return (await this.verifyWithExpiry(token)).user;
+  }
+
+  /** For connections that outlive a request: they must end when the token does. */
+  async verifyWithExpiry(token: string | undefined): Promise<VerifiedAccessToken> {
     if (token === undefined) throw new InvalidAccessTokenError();
     try {
       const { payload } = await jwtVerify(token, this.secret, {
@@ -77,7 +88,10 @@ export class AccessTokenService {
         requiredClaims: ['exp', 'iat'],
       });
       const claims = claimsSchema.parse(payload);
-      return { userId: claims.sub, tenantId: claims.tid, role: claims.role };
+      return {
+        user: { userId: claims.sub, tenantId: claims.tid, role: claims.role },
+        expiresAt: new Date(claims.exp * 1000),
+      };
     } catch (error) {
       if (error instanceof errors.JOSEError || error instanceof z.ZodError) {
         throw new InvalidAccessTokenError();

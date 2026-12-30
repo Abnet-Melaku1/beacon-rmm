@@ -14,12 +14,13 @@ export type TenantEvent = z.infer<typeof tenantEventSchema>;
 /** The dashboard's live-update socket. */
 export const EVENTS_PATH = '/v1/events';
 
-/** The first message on a new socket. Browsers can't set headers on a WebSocket. */
-export const authenticateMessageSchema = z.object({
-  type: z.literal('authenticate'),
-  token: z.string().min(1).max(4096),
-});
-export type AuthenticateMessage = z.infer<typeof authenticateMessageSchema>;
+/**
+ * The first message on a new socket: `{ "event": "authenticate", "data": { "token": "..." } }`.
+ * In a message, not the URL: browsers can't set headers on a WebSocket, and URLs end up in logs.
+ */
+export const AUTHENTICATE_EVENT = 'authenticate';
+export const authenticateDataSchema = z.object({ token: z.string().min(1).max(4096) });
+export type AuthenticateData = z.infer<typeof authenticateDataSchema>;
 
 /**
  * What the server sends. `ready` comes once the server is subscribed to the tenant's events: data
