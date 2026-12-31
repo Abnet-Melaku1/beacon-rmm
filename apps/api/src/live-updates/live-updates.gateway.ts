@@ -17,6 +17,7 @@ import {
 import { WebSocket } from 'ws';
 import { AccessTokenService, InvalidAccessTokenError } from '../auth/access-token.service.js';
 import { CLOCK, type Clock } from '../time/clock.js';
+import { SocketLiveness } from '../websockets/socket-liveness.js';
 import { LIVE_UPDATES_OPTIONS, type LiveUpdatesOptions } from './live-updates.options.js';
 import { TenantEventHub } from './tenant-event-hub.js';
 
@@ -29,8 +30,6 @@ interface Connection {
   /** Ends the connection when its access token expires. */
   expiry?: NodeJS.Timeout;
   stopEvents?: () => void;
-  /** Set by each pong; a connection that missed one since the last ping is dead. */
-  isAlive: boolean;
 }
 
 /**
@@ -48,19 +47,19 @@ export class LiveUpdatesGateway
 {
   private readonly logger = new Logger(LiveUpdatesGateway.name);
   private readonly connections = new Map<WebSocket, Connection>();
-  private pingTimer: NodeJS.Timeout | undefined;
+  private readonly liveness: SocketLiveness;
 
   constructor(
     private readonly hub: TenantEventHub,
     private readonly accessTokens: AccessTokenService,
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(LIVE_UPDATES_OPTIONS) private readonly options: LiveUpdatesOptions,
-  ) {}
+  ) {
+    this.liveness = new SocketLiveness(options.pingIntervalMs);
+  }
 
   onModuleInit(): void {
-    this.pingTimer = setInterval(() => {
-      this.pingAll();
-    }, this.options.pingIntervalMs);
+    this.liveness.start();
   }
 
   handleConnection(socket: WebSocket): void {
@@ -69,11 +68,8 @@ export class LiveUpdatesGateway
         socket.close(EVENTS_CLOSE.unauthenticated, 'Authenticate first');
       }, this.options.authTimeoutMs),
       isAuthenticating: false,
-      isAlive: true,
     };
-    socket.on('pong', () => {
-      connection.isAlive = true;
-    });
+    this.liveness.track(socket);
     this.connections.set(socket, connection);
   }
 
@@ -81,6 +77,7 @@ export class LiveUpdatesGateway
     const connection = this.connections.get(socket);
     if (connection === undefined) return;
     this.connections.delete(socket);
+    this.liveness.untrack(socket);
     clearTimeout(connection.authDeadline);
     clearTimeout(connection.expiry);
     connection.stopEvents?.();
@@ -141,7 +138,7 @@ export class LiveUpdatesGateway
 
   // Before the server closes them: 1001 "going away" tells clients to reconnect, maybe elsewhere.
   beforeApplicationShutdown(): void {
-    clearInterval(this.pingTimer);
+    this.liveness.stop();
     for (const socket of this.connections.keys()) socket.close(1001, 'Server shutting down');
   }
 
@@ -152,17 +149,5 @@ export class LiveUpdatesGateway
       return;
     }
     socket.send(JSON.stringify(message));
-  }
-
-  private pingAll(): void {
-    for (const [socket, connection] of this.connections) {
-      if (!connection.isAlive) {
-        // No pong since the last ping: no close handshake either, it would wait for a dead peer.
-        socket.terminate();
-        continue;
-      }
-      connection.isAlive = false;
-      socket.ping();
-    }
   }
 }
