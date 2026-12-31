@@ -1,4 +1,6 @@
 import { type DynamicModule, Module } from '@nestjs/common';
+import { AgentChannelModule } from './agent-channel/agent-channel.module.js';
+import type { AgentChannelOptions } from './agent-channel/agent-channel.options.js';
 import { AlertsModule } from './alerts/alerts.module.js';
 import { ConfigModule } from './config/config.module.js';
 import type { Env } from './config/env.js';
@@ -17,11 +19,12 @@ import { UsersModule } from './users/users.module.js';
 export interface AppOptions {
   clock?: Clock;
   liveUpdates?: Partial<LiveUpdatesOptions>;
+  agentChannel?: Partial<AgentChannelOptions>;
 }
 
 @Module({})
 export class AppModule {
-  static forRoot(env: Env, { clock, liveUpdates }: AppOptions = {}): DynamicModule {
+  static forRoot(env: Env, { clock, liveUpdates, agentChannel }: AppOptions = {}): DynamicModule {
     return {
       module: AppModule,
       imports: [
@@ -37,6 +40,7 @@ export class AppModule {
         UsersModule,
         AlertsModule,
         LiveUpdatesModule.forRoot(liveUpdates),
+        AgentChannelModule.forRoot(agentChannel),
       ],
     };
   }
