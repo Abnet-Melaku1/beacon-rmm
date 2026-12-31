@@ -13,10 +13,12 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"sync"
 	"syscall"
 
 	"github.com/Abnet-Melaku1/beacon-rmm/agent/internal/agent"
 	"github.com/Abnet-Melaku1/beacon-rmm/agent/internal/api"
+	"github.com/Abnet-Melaku1/beacon-rmm/agent/internal/channel"
 	"github.com/Abnet-Melaku1/beacon-rmm/agent/internal/metrics"
 	"github.com/Abnet-Melaku1/beacon-rmm/agent/internal/state"
 )
@@ -100,7 +102,17 @@ func runAgent(ctx context.Context, statePath string, log *slog.Logger) error {
 	log = log.With("deviceId", saved.DeviceID)
 	log.Info("starting", "server", saved.ServerURL, "version", version)
 	sender := credentialSender{client: api.NewClient(saved.ServerURL, version), credential: saved.Credential}
-	agent.New(agent.DefaultConfig(), collector, sender, log).Run(ctx)
+	commands, err := channel.New(saved.ServerURL, saved.Credential, version, channel.DefaultConfig(), log)
+	if err != nil {
+		return err
+	}
+
+	// Independent: heartbeats keep flowing while the channel reconnects, and the other way round.
+	// Both stop when ctx is cancelled; wait for both, so the process exits only once they have.
+	var running sync.WaitGroup
+	running.Go(func() { agent.New(agent.DefaultConfig(), collector, sender, log).Run(ctx) })
+	running.Go(func() { commands.Run(ctx) })
+	running.Wait()
 	return nil
 }
 
