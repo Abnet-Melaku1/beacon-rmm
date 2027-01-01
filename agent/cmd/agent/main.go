@@ -85,7 +85,15 @@ func enroll(ctx context.Context, statePath, server, token string, log *slog.Logg
 	if err != nil {
 		return err
 	}
-	saved := state.State{ServerURL: server, DeviceID: enrollment.DeviceID, Credential: enrollment.Credential}
+	saved := state.State{
+		ServerURL:  server,
+		DeviceID:   enrollment.DeviceID,
+		Credential: enrollment.Credential,
+		CommandSigningKey: &state.SigningKey{
+			KeyID:     enrollment.CommandSigningKey.KeyID,
+			PublicKey: enrollment.CommandSigningKey.PublicKey,
+		},
+	}
 	if err := state.Save(statePath, saved); err != nil {
 		return err
 	}
@@ -101,6 +109,9 @@ func runAgent(ctx context.Context, statePath string, log *slog.Logger) error {
 	collector := metrics.NewCollector()
 	log = log.With("deviceId", saved.DeviceID)
 	log.Info("starting", "server", saved.ServerURL, "version", version)
+	if saved.CommandSigningKey == nil {
+		log.Warn("no command signing key in the state file: commands will be refused until this device enrolls again")
+	}
 	sender := credentialSender{client: api.NewClient(saved.ServerURL, version), credential: saved.Credential}
 	commands, err := channel.New(saved.ServerURL, saved.Credential, version, channel.DefaultConfig(), log)
 	if err != nil {

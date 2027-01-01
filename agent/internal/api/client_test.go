@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -60,14 +61,16 @@ func TestSendHeartbeatPostsTheReadingWithTheCredential(t *testing.T) {
 }
 
 func TestEnrollReturnsTheDeviceCredential(t *testing.T) {
-	client, recorded := startServer(t, http.StatusCreated, `{"deviceId":"d1","credential":"bcn_device_x"}`)
+	client, recorded := startServer(t, http.StatusCreated,
+		`{"deviceId":"d1","credential":"bcn_device_x","commandSigningKey":`+validKeyJSON+`}`)
 
 	enrollment, err := client.Enroll(t.Context(), "bcn_enroll_x", Device{Hostname: "web-01", OS: "linux"})
 
 	if err != nil {
 		t.Fatalf("Enroll: %v", err)
 	}
-	if enrollment != (Enrollment{DeviceID: "d1", Credential: "bcn_device_x"}) {
+	want := Enrollment{DeviceID: "d1", Credential: "bcn_device_x", CommandSigningKey: validKey}
+	if enrollment != want {
 		t.Errorf("enrollment = %+v", enrollment)
 	}
 	if recorded.path != "/v1/enrollments" || recorded.body["hostname"] != "web-01" {
@@ -100,11 +103,23 @@ func TestReportsOtherFailuresWithStatusAndDetail(t *testing.T) {
 	}
 }
 
-func TestEnrollRejectsAnIncompleteAnswer(t *testing.T) {
-	client, _ := startServer(t, http.StatusCreated, `{"deviceId":"d1"}`)
+// validKey is 32 zero bytes: a well-formed key, as far as Decode can tell.
+var validKey = SigningKey{KeyID: "k1", PublicKey: base64.StdEncoding.EncodeToString(make([]byte, 32))}
 
-	if _, err := client.Enroll(t.Context(), "bcn_enroll_x", Device{}); err == nil {
-		t.Error("Enroll succeeded without a credential")
+var validKeyJSON = `{"keyId":"k1","publicKey":"` + validKey.PublicKey + `"}`
+
+func TestEnrollRejectsAnIncompleteAnswer(t *testing.T) {
+	answers := map[string]string{
+		"no credential":        `{"deviceId":"d1","commandSigningKey":` + validKeyJSON + `}`,
+		"no signing key":       `{"deviceId":"d1","credential":"bcn_device_x"}`,
+		"a short signing key":  `{"deviceId":"d1","credential":"bcn_device_x","commandSigningKey":{"keyId":"k1","publicKey":"AAAA"}}`,
+		"a key without its id": `{"deviceId":"d1","credential":"bcn_device_x","commandSigningKey":{"publicKey":"` + validKey.PublicKey + `"}}`,
+	}
+	for name, answer := range answers {
+		client, _ := startServer(t, http.StatusCreated, answer)
+		if _, err := client.Enroll(t.Context(), "bcn_enroll_x", Device{}); err == nil {
+			t.Errorf("Enroll succeeded with %s", name)
+		}
 	}
 }
 

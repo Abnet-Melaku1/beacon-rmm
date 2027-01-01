@@ -4,6 +4,8 @@ package api
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -58,6 +60,25 @@ type Device struct {
 type Enrollment struct {
 	DeviceID   string `json:"deviceId"`
 	Credential string `json:"credential"`
+	// CommandSigningKey is the key the server signs commands with. The agent pins it here, at
+	// enrollment, and trusts no key that arrives later over the command channel.
+	CommandSigningKey SigningKey `json:"commandSigningKey"`
+}
+
+// SigningKey is an Ed25519 public key and the id the server names it by.
+type SigningKey struct {
+	KeyID string `json:"keyId"`
+	// PublicKey is the raw 32-byte key, base64.
+	PublicKey string `json:"publicKey"`
+}
+
+// Decode returns the key, or an error if it isn't a valid Ed25519 public key.
+func (k SigningKey) Decode() (ed25519.PublicKey, error) {
+	raw, err := base64.StdEncoding.DecodeString(k.PublicKey)
+	if err != nil || len(raw) != ed25519.PublicKeySize || k.KeyID == "" {
+		return nil, errors.New("not a valid Ed25519 signing key")
+	}
+	return ed25519.PublicKey(raw), nil
 }
 
 // Client sends requests to one server.
@@ -84,6 +105,10 @@ func (c *Client) Enroll(ctx context.Context, token string, device Device) (Enrol
 	}
 	if enrollment.DeviceID == "" || enrollment.Credential == "" {
 		return Enrollment{}, errors.New("enroll: server answer is missing the device id or credential")
+	}
+	// Checked now: a bad key discovered later would mean re-enrolling to receive any command.
+	if _, err := enrollment.CommandSigningKey.Decode(); err != nil {
+		return Enrollment{}, fmt.Errorf("enroll: command signing key: %w", err)
 	}
 	return enrollment, nil
 }

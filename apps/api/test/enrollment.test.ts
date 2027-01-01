@@ -3,6 +3,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import { CommandSigner } from '../src/commands/command-signer.js';
 import { hashSecret } from '../src/devices/secrets.js';
 import { testEnv } from './support/env.js';
 import { startMigratedPostgres, type TestPostgres } from './support/postgres.js';
@@ -63,8 +64,13 @@ describe('POST /v1/enrollments', () => {
 
     expect(response.statusCode).toBe(201);
     expect(response.headers['cache-control']).toBe('no-store');
-    const { deviceId, credential } = response.json<{ deviceId: string; credential: string }>();
+    const { deviceId, credential, commandSigningKey } = response.json<{
+      deviceId: string;
+      credential: string;
+      commandSigningKey: unknown;
+    }>();
     expect(credential).toMatch(/^bcn_device_[\w-]{43}$/);
+    expect(commandSigningKey).toEqual(app.get(CommandSigner).publicKey);
 
     const { rows } = await pool.query('SELECT * FROM devices WHERE id = $1', [deviceId]);
     expect(rows).toEqual([

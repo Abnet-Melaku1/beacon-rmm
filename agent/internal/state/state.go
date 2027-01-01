@@ -14,6 +14,15 @@ type State struct {
 	ServerURL  string `json:"serverUrl"`
 	DeviceID   string `json:"deviceId"`
 	Credential string `json:"credential"`
+	// CommandSigningKey is pinned at enrollment. Missing from states saved before commands were
+	// signed: such an agent still reports, but must enroll again to accept commands.
+	CommandSigningKey *SigningKey `json:"commandSigningKey,omitempty"`
+}
+
+// SigningKey is the server's Ed25519 public key: raw 32 bytes, base64, and the server's id for it.
+type SigningKey struct {
+	KeyID     string `json:"keyId"`
+	PublicKey string `json:"publicKey"`
 }
 
 // ErrNotEnrolled means there is no state file yet.

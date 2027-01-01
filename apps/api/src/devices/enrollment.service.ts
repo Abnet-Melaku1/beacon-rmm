@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { CommandSigner, type PublicSigningKey } from '../commands/command-signer.js';
 import { DomainError } from '../http/domain-error.js';
 import { DevicesRepository, type NewDevice } from './devices.repository.js';
 import { DEVICE_CREDENTIAL_PREFIX, generateSecret, hashSecret } from './secrets.js';
@@ -16,13 +17,21 @@ export interface EnrollmentResult {
   deviceId: string;
   /** Shown only once: the server keeps just its hash. */
   credential: string;
+  /**
+   * The key commands are signed with. The agent pins it: trust comes from this one exchange, over
+   * TLS and authorized by the single-use token, never from the command channel itself.
+   */
+  commandSigningKey: PublicSigningKey;
 }
 
 @Injectable()
 export class EnrollmentService {
   private readonly logger = new Logger(EnrollmentService.name);
 
-  constructor(private readonly devices: DevicesRepository) {}
+  constructor(
+    private readonly devices: DevicesRepository,
+    private readonly signer: CommandSigner,
+  ) {}
 
   async enroll(
     enrollmentToken: string,
@@ -36,6 +45,6 @@ export class EnrollmentService {
     if (enrolled === undefined) throw new InvalidEnrollmentTokenError();
 
     this.logger.log({ deviceId: enrolled.id, tenantId: enrolled.tenantId }, 'Device enrolled');
-    return { deviceId: enrolled.id, credential };
+    return { deviceId: enrolled.id, credential, commandSigningKey: this.signer.publicKey };
   }
 }

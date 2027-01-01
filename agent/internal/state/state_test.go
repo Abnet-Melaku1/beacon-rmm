@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"testing"
 )
@@ -19,6 +20,36 @@ func TestSaveThenLoadReturnsTheSameState(t *testing.T) {
 
 	if err != nil || got != want {
 		t.Fatalf("Load = %+v, %v; want %+v", got, err, want)
+	}
+}
+
+func TestKeepsThePinnedSigningKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agent.json")
+	want := State{
+		ServerURL: "u", DeviceID: "d1", Credential: "c",
+		CommandSigningKey: &SigningKey{KeyID: "k1", PublicKey: "cHVibGlj"},
+	}
+
+	if err := Save(path, want); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	got, err := Load(path)
+
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("Load = %+v, %v; want %+v", got, err, want)
+	}
+}
+
+func TestLoadsAStateSavedBeforeCommandsWereSigned(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agent.json")
+	if err := os.WriteFile(path, []byte(`{"serverUrl":"u","deviceId":"d1","credential":"c"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := Load(path)
+
+	if err != nil || got.CommandSigningKey != nil {
+		t.Fatalf("Load = %+v, %v; want a state without a signing key", got, err)
 	}
 }
 
