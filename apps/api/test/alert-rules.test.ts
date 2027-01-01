@@ -113,6 +113,29 @@ describe('/v1/alert-rules', () => {
     expect((await put(tenantId, 'disk_usage', rule, 'owner')).statusCode).toBe(200);
   });
 
+  it('audits every change, a repeated one too, with the values set', async () => {
+    const tenantId = await createTenant();
+    await put(tenantId, 'disk_usage', { threshold: 90, enabled: true });
+    await put(tenantId, 'disk_usage', { threshold: 90, enabled: true });
+    await put(tenantId, 'disk_usage', { threshold: 80, enabled: false }, 'technician');
+
+    const { rows } = await pool.query<{ action: string; details: unknown }>(
+      'SELECT action, details FROM audit_log WHERE tenant_id = $1 ORDER BY at, id',
+      [tenantId],
+    );
+    // The refused technician's attempt changed nothing, so it isn't an audited action.
+    expect(rows).toEqual([
+      {
+        action: 'alert_rule.changed',
+        details: { kind: 'disk_usage', threshold: 90, enabled: true },
+      },
+      {
+        action: 'alert_rule.changed',
+        details: { kind: 'disk_usage', threshold: 90, enabled: true },
+      },
+    ]);
+  });
+
   it('requires a login', async () => {
     expect((await app.inject({ method: 'GET', url: '/v1/alert-rules' })).statusCode).toBe(401);
   });

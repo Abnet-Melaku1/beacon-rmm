@@ -57,7 +57,8 @@ export const commandListSchema = z.object({
 });
 export type CommandListResponse = z.input<typeof commandListSchema>;
 
-export const AUDIT_ACTIONS = ['command.created'] as const;
+/** Every privileged action. Adding one needs a migration: the database checks this list. */
+export const AUDIT_ACTIONS = ['command.created', 'alert_rule.changed'] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
 export const auditEntrySchema = z.object({
