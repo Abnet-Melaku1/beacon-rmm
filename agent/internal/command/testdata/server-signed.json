@@ -1,0 +1,11 @@
+{
+  "signingKey": {
+    "keyId": "XbjsA9sCG4d0WQP5",
+    "publicKey": "N6/OvnrMruX1s+xIA/SZTy7rlbCW5JnlRoNuig8fof0="
+  },
+  "message": {
+    "payload": "{\"version\":1,\"commandId\":\"01a2d0b0-0000-7000-8000-000000000001\",\"tenantId\":\"01a2d0b0-0000-7000-8000-0000000000aa\",\"deviceId\":\"01a2d0b0-0000-7000-8000-0000000000dd\",\"shell\":\"powershell\",\"script\":\"Get-Process | Select-Object -First 5 # ünïcode ✓\",\"timeoutSeconds\":300,\"issuedAt\":\"2027-01-01T10:00:00.000Z\",\"expiresAt\":\"2027-01-01T10:10:00.000Z\",\"nonce\":\"DrsCnVV22Q9R8mCWDxqpQA\"}",
+    "signature": "uDfAYddrFobKuSn7Ve135vlBGKFKp5Qw1/1qy9wLGfhz2HZusjseWitg2GNUGL2s2X5XACD7h0TKqg7l73M1Cg==",
+    "keyId": "XbjsA9sCG4d0WQP5"
+  }
+}

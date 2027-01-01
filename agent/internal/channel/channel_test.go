@@ -14,6 +14,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/Abnet-Melaku1/beacon-rmm/agent/internal/backoff"
+	"github.com/Abnet-Melaku1/beacon-rmm/agent/internal/command"
 )
 
 var quietLog = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -63,7 +64,7 @@ func sendReady(t *testing.T, conn *websocket.Conn) {
 
 func newClient(t *testing.T, serverURL string, config Config) *Client {
 	t.Helper()
-	client, err := New(serverURL, "bcn_device_secret", "1.2.3", config, quietLog)
+	client, err := New(serverURL, "bcn_device_secret", "1.2.3", config, func(context.Context, command.Signed) {}, quietLog)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,6 +169,33 @@ func TestReconnectsAfterTheServerCloses(t *testing.T) {
 	runClient(t, newClient(t, serverURL, testConfig))
 
 	waitFor(t, "three connections", func() bool { return connections.Load() >= 3 })
+}
+
+func TestPassesCommandsToTheHandler(t *testing.T) {
+	serverURL, release := startServer(t, func(conn *websocket.Conn, _ *http.Request, done <-chan struct{}) {
+		sendReady(t, conn)
+		message := `{"type":"command","payload":"{\"version\":1}","signature":"c2ln","keyId":"key-1"}`
+		if err := conn.Write(context.Background(), websocket.MessageText, []byte(message)); err != nil {
+			t.Errorf("send command: %v", err)
+		}
+		<-done
+	})
+	received := make(chan command.Signed, 1)
+	client := newClient(t, serverURL, testConfig)
+	client.handle = func(_ context.Context, signed command.Signed) { received <- signed }
+	runClient(t, client)
+
+	select {
+	case signed := <-received:
+		want := command.Signed{Payload: `{"version":1}`, Signature: "c2ln", KeyID: "key-1"}
+		if signed != want {
+			t.Errorf("handler got %+v; want %+v", signed, want)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the handler never got the command")
+	}
+	// Before the client stops: a server that never reads would make its close wait 5 s.
+	release()
 }
 
 func TestReconnectsWhenTheServerStopsAnsweringPings(t *testing.T) {

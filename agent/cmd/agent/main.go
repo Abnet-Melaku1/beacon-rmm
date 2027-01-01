@@ -13,12 +13,15 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/Abnet-Melaku1/beacon-rmm/agent/internal/agent"
 	"github.com/Abnet-Melaku1/beacon-rmm/agent/internal/api"
 	"github.com/Abnet-Melaku1/beacon-rmm/agent/internal/channel"
+	"github.com/Abnet-Melaku1/beacon-rmm/agent/internal/command"
 	"github.com/Abnet-Melaku1/beacon-rmm/agent/internal/metrics"
 	"github.com/Abnet-Melaku1/beacon-rmm/agent/internal/state"
 )
@@ -109,11 +112,13 @@ func runAgent(ctx context.Context, statePath string, log *slog.Logger) error {
 	collector := metrics.NewCollector()
 	log = log.With("deviceId", saved.DeviceID)
 	log.Info("starting", "server", saved.ServerURL, "version", version)
-	if saved.CommandSigningKey == nil {
-		log.Warn("no command signing key in the state file: commands will be refused until this device enrolls again")
-	}
 	sender := credentialSender{client: api.NewClient(saved.ServerURL, version), credential: saved.Credential}
-	commands, err := channel.New(saved.ServerURL, saved.Credential, version, channel.DefaultConfig(), log)
+	receiver, err := newReceiver(statePath, saved, log)
+	if err != nil {
+		return err
+	}
+	commands, err := channel.New(saved.ServerURL, saved.Credential, version, channel.DefaultConfig(),
+		receiver.Handle, log)
 	if err != nil {
 		return err
 	}
@@ -125,6 +130,31 @@ func runAgent(ctx context.Context, statePath string, log *slog.Logger) error {
 	running.Go(func() { commands.Run(ctx) })
 	running.Wait()
 	return nil
+}
+
+// newReceiver checks commands against the key pinned at enrollment, and remembers the accepted
+// ones in a file beside the state file.
+func newReceiver(statePath string, saved state.State, log *slog.Logger) (*command.Receiver, error) {
+	seenPath := strings.TrimSuffix(statePath, ".json") + ".accepted-commands.json"
+	seen, err := command.LoadSeen(seenPath, time.Now())
+	if err != nil {
+		// Seen still works, refusing anything issued before now: heartbeats shouldn't stop for this.
+		log.Error("lost the record of accepted commands; refusing commands issued before now", "err", err)
+	}
+	var verifier *command.Verifier
+	if saved.CommandSigningKey == nil {
+		log.Warn("no command signing key in the state file: commands will be refused until this device enrolls again")
+	} else {
+		pinned := api.SigningKey{KeyID: saved.CommandSigningKey.KeyID, PublicKey: saved.CommandSigningKey.PublicKey}
+		key, err := pinned.Decode()
+		if err != nil {
+			return nil, fmt.Errorf("state %s: command signing key: %w", statePath, err)
+		}
+		verifier = command.NewVerifier(pinned.KeyID, key, saved.DeviceID)
+	}
+	// Running commands is the next step; until then an accepted command is only logged.
+	run := func(context.Context, command.Command) {}
+	return command.NewReceiver(verifier, seen, run, log), nil
 }
 
 // credentialSender binds the device credential to the client.

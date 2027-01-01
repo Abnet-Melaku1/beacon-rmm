@@ -1,6 +1,7 @@
 // Package channel keeps the agent's command channel to the server open: a WebSocket the agent
-// dials out, so the server never needs a way into the customer's network. Commands arrive on it
-// from slice 3.2 on; for now it connects, stays connected and reconnects.
+// dials out, so the server never needs a way into the customer's network. It connects, stays
+// connected and reconnects, and hands each command that arrives to a handler, which decides
+// whether it may run (see package command).
 //
 // The server side is apps/api/src/agent-channel; keep the path and close codes in step with
 // agent-channel.protocol.ts.
@@ -19,6 +20,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/Abnet-Melaku1/beacon-rmm/agent/internal/backoff"
+	"github.com/Abnet-Melaku1/beacon-rmm/agent/internal/command"
 )
 
 // Path is where the server accepts the channel.
@@ -70,14 +72,22 @@ type Client struct {
 	config  Config
 	log     *slog.Logger
 	backoff *backoff.Backoff
+	// handle gets each command message, still unverified.
+	handle func(context.Context, command.Signed)
 	// wait pauses for d or until ctx is cancelled, returning ctx's error then. Replaced in tests.
 	wait func(ctx context.Context, d time.Duration) error
 	// onReady runs each time the server has registered the connection. Set in tests.
 	onReady func()
 }
 
-// New returns a client for the server at serverURL, e.g. "https://beacon.example.com".
-func New(serverURL, credential, version string, config Config, log *slog.Logger) (*Client, error) {
+// New returns a client for the server at serverURL, e.g. "https://beacon.example.com", that passes
+// each command to handle.
+func New(
+	serverURL, credential, version string,
+	config Config,
+	handle func(context.Context, command.Signed),
+	log *slog.Logger,
+) (*Client, error) {
 	channelURL, err := channelURL(serverURL)
 	if err != nil {
 		return nil, err
@@ -92,6 +102,7 @@ func New(serverURL, credential, version string, config Config, log *slog.Logger)
 		config:  config,
 		log:     log,
 		backoff: backoff.New(config.RetryBase, config.RetryMax),
+		handle:  handle,
 		wait:    sleep,
 		onReady: func() {},
 	}, nil
@@ -193,6 +204,7 @@ func (c *Client) session(ctx context.Context) (time.Duration, error) {
 		}
 		var message struct {
 			Type string `json:"type"`
+			command.Signed
 		}
 		if err := json.Unmarshal(data, &message); err != nil {
 			c.log.Warn("command channel: ignoring a malformed message", "err", err)
@@ -203,6 +215,10 @@ func (c *Client) session(ctx context.Context) (time.Duration, error) {
 			readyAt = time.Now()
 			c.log.Info("command channel connected")
 			c.onReady()
+		case "command":
+			// In the read loop: the next message waits until the handler returns, so the handler
+			// must not block for long (running the command belongs on its own goroutine).
+			c.handle(ctx, message.Signed)
 		default:
 			// A newer server may send types this agent doesn't know yet.
 			c.log.Debug("command channel: ignoring an unknown message", "type", message.Type)
