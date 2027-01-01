@@ -2,6 +2,10 @@ import {
   ALERT_RULE_KINDS,
   ALERT_RULE_THRESHOLDS,
   ALERT_STATUSES,
+  AUDIT_ACTIONS,
+  COMMAND_LIMITS,
+  COMMAND_SHELLS,
+  COMMAND_STATUSES,
   DEVICE_OPERATING_SYSTEMS,
   USER_ROLES,
 } from '@beacon/shared';
@@ -15,6 +19,7 @@ import {
   foreignKey,
   index,
   integer,
+  jsonb,
   pgTable,
   pgView,
   primaryKey,
@@ -280,6 +285,88 @@ export const alerts = pgTable(
       'alerts_resolved_by_only_when_resolved',
       sql`${table.resolvedBy} IS NULL OR ${table.status} = 'resolved'`,
     ),
+  ],
+);
+
+const { timeoutSeconds: timeoutLimits, scriptMaxLength } = COMMAND_LIMITS;
+const quotedList = (values: readonly string[]) =>
+  sql.raw(values.map((value) => `'${value}'`).join(', '));
+
+/** A script to run on one device. Written with its audit entry, in the same transaction. */
+export const commands = pgTable(
+  'commands',
+  {
+    id: uuidv7PrimaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    deviceId: uuid('device_id').notNull(),
+    requestedBy: uuid('requested_by').notNull(),
+    shell: text({ enum: COMMAND_SHELLS }).notNull(),
+    script: text().notNull(),
+    timeoutSeconds: integer('timeout_seconds').notNull(),
+    status: text({ enum: COMMAND_STATUSES }).notNull().default('pending'),
+    // Chosen by the client; a retry with the same key finds this command instead of making another.
+    idempotencyKey: uuid('idempotency_key'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    // Not delivered by then: never delivered. An agent back after a day must not run old orders.
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: 'commands_tenant_device_fk',
+      columns: [table.tenantId, table.deviceId],
+      foreignColumns: [devices.tenantId, devices.id],
+    }),
+    foreignKey({
+      name: 'commands_tenant_requested_by_fk',
+      columns: [table.tenantId, table.requestedBy],
+      foreignColumns: [users.tenantId, users.id],
+    }),
+    // A device's command history, newest first.
+    index('commands_tenant_device_created_at_idx').on(
+      table.tenantId,
+      table.deviceId,
+      table.createdAt,
+    ),
+    uniqueIndex('commands_tenant_idempotency_key_unique')
+      .on(table.tenantId, table.idempotencyKey)
+      .where(sql`${table.idempotencyKey} IS NOT NULL`),
+    check('commands_shell_known', sql`${table.shell} IN (${quotedList(COMMAND_SHELLS)})`),
+    check('commands_status_known', sql`${table.status} IN (${quotedList(COMMAND_STATUSES)})`),
+    check(
+      'commands_script_length',
+      sql`char_length(${table.script}) BETWEEN 1 AND ${sql.raw(String(scriptMaxLength))}`,
+    ),
+    check(
+      'commands_timeout_range',
+      sql`${table.timeoutSeconds} BETWEEN ${sql.raw(String(timeoutLimits.min))} AND ${sql.raw(String(timeoutLimits.max))}`,
+    ),
+    check('commands_expires_after_creation', sql`${table.expiresAt} > ${table.createdAt}`),
+  ],
+);
+
+/**
+ * Who did what, when. Append-only: the app's roles may only INSERT and SELECT, and a trigger
+ * refuses UPDATE, DELETE and TRUNCATE from everyone (see the add_commands_and_audit_log migration).
+ */
+export const auditLog = pgTable(
+  'audit_log',
+  {
+    id: uuidv7PrimaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    action: text({ enum: AUDIT_ACTIONS }).notNull(),
+    // Null when the system acted. No foreign key: an entry must outlive the user who made it.
+    actorUserId: uuid('actor_user_id'),
+    targetId: uuid('target_id').notNull(),
+    details: jsonb().$type<Record<string, unknown>>().notNull(),
+    at: timestamp({ withTimezone: true }).notNull(),
+  },
+  (table) => [
+    index('audit_log_tenant_id_at_idx').on(table.tenantId, table.at),
+    check('audit_log_action_known', sql`${table.action} IN (${quotedList(AUDIT_ACTIONS)})`),
   ],
 );
 
