@@ -14,6 +14,7 @@
     "db:migrate": "drizzle-kit migrate",
     "enrollment-token": "tsx --env-file=.env scripts/create-enrollment-token.ts",
     "create-user": "tsx --env-file=.env scripts/create-user.ts",
+    "generate-signing-key": "tsx scripts/generate-signing-key.ts",
     "test": "vitest run"
   },
   "dependencies": {

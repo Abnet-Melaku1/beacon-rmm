@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { InvalidEnvError, loadEnv } from './env.js';
 
@@ -32,5 +33,36 @@ describe('loadEnv', () => {
     expect(() => loadEnv({ ...validEnv, DATABASE_URL })).toThrow(
       expect.not.objectContaining({ message: expect.stringContaining('s3cret') as string }),
     );
+  });
+
+  describe('COMMAND_SIGNING_KEY', () => {
+    const der = (type: 'ed25519' | 'x25519') =>
+      generateKeyPairSync(type as 'ed25519')
+        .privateKey.export({ format: 'der', type: 'pkcs8' })
+        .toString('base64');
+
+    it('accepts an Ed25519 key, and its absence (the worker has none)', () => {
+      const COMMAND_SIGNING_KEY = der('ed25519');
+      expect(loadEnv({ ...validEnv, COMMAND_SIGNING_KEY }).COMMAND_SIGNING_KEY).toBe(
+        COMMAND_SIGNING_KEY,
+      );
+      expect(loadEnv(validEnv).COMMAND_SIGNING_KEY).toBeUndefined();
+    });
+
+    it.each([
+      ['another key type', der('x25519')],
+      ['garbage', 'bm90IGEga2V5'],
+      ['an empty value', ''],
+    ])('rejects %s without printing it', (_case, COMMAND_SIGNING_KEY) => {
+      const load = () => loadEnv({ ...validEnv, COMMAND_SIGNING_KEY });
+      expect(load).toThrow(/COMMAND_SIGNING_KEY/);
+      if (COMMAND_SIGNING_KEY !== '') {
+        expect(load).toThrow(
+          expect.not.objectContaining({
+            message: expect.stringContaining(COMMAND_SIGNING_KEY) as string,
+          }),
+        );
+      }
+    });
   });
 });
