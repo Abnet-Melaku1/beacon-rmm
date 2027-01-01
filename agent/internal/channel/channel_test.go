@@ -182,7 +182,13 @@ func TestPassesCommandsToTheHandler(t *testing.T) {
 	})
 	received := make(chan command.Signed, 1)
 	client := newClient(t, serverURL, testConfig)
-	client.handle = func(_ context.Context, signed command.Signed) { received <- signed }
+	client.handle = func(_ context.Context, signed command.Signed) {
+		// Never blocks: after release the client reconnects and may receive the command again.
+		select {
+		case received <- signed:
+		default:
+		}
+	}
 	runClient(t, client)
 
 	select {

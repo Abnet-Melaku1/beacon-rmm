@@ -86,12 +86,12 @@ func TestRefusesOlderCommandsWhenTheFileIsUnreadable(t *testing.T) {
 }
 
 func TestDoesNotAcceptWhatItCannotSave(t *testing.T) {
-	dir := t.TempDir()
-	blocker := filepath.Join(dir, "not-a-folder")
-	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+	folder := filepath.Join(t.TempDir(), "state")
+	seen := loadSeen(t, filepath.Join(folder, "seen.json"), issued)
+	// A file where the folder should be: saving fails the same way on every OS.
+	if err := os.WriteFile(folder, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	seen := loadSeen(t, filepath.Join(blocker, "seen.json"), issued)
 
 	for attempt := 1; attempt <= 2; attempt++ {
 		// Both fail to save; the second must not be ErrReplayed: the first was never accepted.
