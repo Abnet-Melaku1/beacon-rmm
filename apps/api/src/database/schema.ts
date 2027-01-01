@@ -311,6 +311,13 @@ export const commands = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
     // Not delivered by then: never delivered. An agent back after a day must not run old orders.
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    // The exact bytes that were signed, the signature and the key that made it: sent to the agent
+    // as stored. Null only for commands created before signing existed; those are never sent.
+    signedPayload: text('signed_payload'),
+    signature: text(),
+    signingKeyId: text('signing_key_id'),
+    // First handed to the agent's socket. Delivery is at least once: the agent drops repeats.
+    sentAt: timestamp('sent_at', { withTimezone: true }),
   },
   (table) => [
     foreignKey({
@@ -329,6 +336,10 @@ export const commands = pgTable(
       table.deviceId,
       table.createdAt,
     ),
+    // Finding what to deliver: small, since commands leave `pending` within seconds.
+    index('commands_pending_device_idx')
+      .on(table.deviceId)
+      .where(sql`${table.status} = 'pending'`),
     uniqueIndex('commands_tenant_idempotency_key_unique')
       .on(table.tenantId, table.idempotencyKey)
       .where(sql`${table.idempotencyKey} IS NOT NULL`),
@@ -343,6 +354,15 @@ export const commands = pgTable(
       sql`${table.timeoutSeconds} BETWEEN ${sql.raw(String(timeoutLimits.min))} AND ${sql.raw(String(timeoutLimits.max))}`,
     ),
     check('commands_expires_after_creation', sql`${table.expiresAt} > ${table.createdAt}`),
+    check(
+      'commands_signature_complete',
+      sql`(${table.signedPayload} IS NULL) = (${table.signature} IS NULL)
+        AND (${table.signature} IS NULL) = (${table.signingKeyId} IS NULL)`,
+    ),
+    check(
+      'commands_sent_only_when_signed',
+      sql`${table.sentAt} IS NULL OR ${table.signature} IS NOT NULL`,
+    ),
   ],
 );
 

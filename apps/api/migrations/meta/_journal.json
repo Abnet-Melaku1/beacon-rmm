@@ -85,6 +85,13 @@
       "when": 1798791869581,
       "tag": "0011_audit_alert_rule_changes",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798794698867,
+      "tag": "0012_sign_commands",
+      "breakpoints": true
     }
   ]
 }

@@ -4,6 +4,7 @@ import { desc, eq, type SQL, sql } from 'drizzle-orm';
 import { appendAuditEntry } from '../audit/audit-log.repository.js';
 import { DatabaseService, type Transaction } from '../database/database.service.js';
 import { commands, devices, users } from '../database/schema.js';
+import { CommandSigner } from './command-signer.js';
 
 export interface NewCommand {
   tenantId: string;
@@ -26,7 +27,10 @@ export type CreateOutcome =
 
 @Injectable()
 export class CommandsRepository {
-  constructor(private readonly database: DatabaseService) {}
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly signer: CommandSigner,
+  ) {}
 
   /**
    * Creates the command and its audit entry in one transaction. With an idempotency key already
@@ -74,13 +78,32 @@ export class CommandsRepository {
         return same ? { outcome: 'replayed', command: existing } : { outcome: 'key_reused' };
       }
 
+      // Signed here, in the creating transaction: the payload needs the id Postgres just made,
+      // and no other transaction ever sees the command without its signature.
+      const signed = this.signer.sign({
+        commandId: created.id,
+        tenantId,
+        deviceId,
+        ...request,
+        issuedAt: now.toISOString(),
+        expiresAt: expiresAt.toISOString(),
+      });
+      await tx
+        .update(commands)
+        .set({
+          signedPayload: signed.payload,
+          signature: signed.signature,
+          signingKeyId: signed.keyId,
+        })
+        .where(eq(commands.id, created.id));
+
       await appendAuditEntry(tx, {
         tenantId,
         action: 'command.created',
         actorUserId: userId,
         targetId: created.id,
         // The script itself: the entry must say what ran even if the command row changes later.
-        details: { deviceId, ...request },
+        details: { deviceId, ...request, signingKeyId: signed.keyId },
         at: now,
       });
       const [command] = await this.select(tx, eq(commands.id, created.id));

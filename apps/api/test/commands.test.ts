@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createPublicKey, randomUUID, verify } from 'node:crypto';
 import {
   type AuditLogResponse,
   type CommandListResponse,
@@ -10,6 +10,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { AccessTokenService } from '../src/auth/access-token.service.js';
+import { COMMAND_SIGNATURE_CONTEXT, CommandSigner } from '../src/commands/command-signer.js';
 import { COMMAND_TTL_MS } from '../src/commands/commands.controller.js';
 import type { Clock } from '../src/time/clock.js';
 import { testEnv } from './support/env.js';
@@ -126,10 +127,53 @@ describe('/v1/devices/:id/commands and /v1/audit-log', () => {
         action: 'command.created',
         actor: technician.email,
         targetId: command.id,
-        details: { deviceId: tenant.deviceId, ...REQUEST },
+        details: {
+          deviceId: tenant.deviceId,
+          ...REQUEST,
+          signingKeyId: app.get(CommandSigner).publicKey.keyId,
+        },
         at: now.toISOString(),
       },
     ]);
+  });
+
+  it('stores a payload signed with the published key, describing exactly this command', async () => {
+    const tenant = await createTenant();
+    const command = (await create(await login(tenant), tenant.deviceId)).json<CommandResponse>();
+    const { rows } = await pool.query<{
+      signed_payload: string;
+      signature: string;
+      signing_key_id: string;
+    }>('SELECT signed_payload, signature, signing_key_id FROM commands WHERE id = $1', [
+      command.id,
+    ]);
+    const stored = rows[0];
+    if (stored === undefined) throw new Error('command not stored');
+
+    const { keyId, publicKey } = app.get(CommandSigner).publicKey;
+    const spki = Buffer.concat([
+      Buffer.from('302a300506032b6570032100', 'hex'),
+      Buffer.from(publicKey, 'base64'),
+    ]);
+    expect(stored.signing_key_id).toBe(keyId);
+    expect(
+      verify(
+        null,
+        Buffer.from(COMMAND_SIGNATURE_CONTEXT + stored.signed_payload),
+        createPublicKey({ key: spki, format: 'der', type: 'spki' }),
+        Buffer.from(stored.signature, 'base64'),
+      ),
+    ).toBe(true);
+    expect(JSON.parse(stored.signed_payload)).toEqual({
+      version: 1,
+      commandId: command.id,
+      tenantId: tenant.tenantId,
+      deviceId: tenant.deviceId,
+      ...REQUEST,
+      issuedAt: command.createdAt,
+      expiresAt: command.expiresAt,
+      nonce: expect.any(String) as string,
+    });
   });
 
   it('uses a 5-minute timeout when none is given', async () => {
