@@ -2,6 +2,8 @@ import { type DynamicModule, Module } from '@nestjs/common';
 import { AgentChannelModule } from './agent-channel/agent-channel.module.js';
 import type { AgentChannelOptions } from './agent-channel/agent-channel.options.js';
 import { AlertsModule } from './alerts/alerts.module.js';
+import { AuditModule } from './audit/audit.module.js';
+import { CommandsModule } from './commands/commands.module.js';
 import { ConfigModule } from './config/config.module.js';
 import type { Env } from './config/env.js';
 import { DevicesModule } from './devices/devices.module.js';
@@ -39,6 +41,8 @@ export class AppModule {
         AuthModule,
         UsersModule,
         AlertsModule,
+        CommandsModule,
+        AuditModule,
         LiveUpdatesModule.forRoot(liveUpdates),
         AgentChannelModule.forRoot(agentChannel),
       ],
