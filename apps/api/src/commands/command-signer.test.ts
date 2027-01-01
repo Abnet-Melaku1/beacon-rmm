@@ -42,7 +42,11 @@ describe('CommandSigner', () => {
     const signer = new CommandSigner(envWith(base64Key(keyPair())));
     const { payload, signature, keyId } = signer.sign(COMMAND);
 
-    expect(JSON.parse(payload)).toEqual({ version: 1, ...COMMAND, nonce: expect.any(String) });
+    expect(JSON.parse(payload)).toEqual({
+      version: 1,
+      ...COMMAND,
+      nonce: expect.any(String) as string,
+    });
     expect(keyId).toBe(signer.publicKey.keyId);
     expect(Buffer.from(signer.publicKey.publicKey, 'base64')).toHaveLength(32);
     expect(verifyWithPublished(signer, payload, signature)).toBe(true);
