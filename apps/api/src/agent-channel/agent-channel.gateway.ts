@@ -16,6 +16,7 @@ import {
 } from './agent-channel.protocol.js';
 import { AGENT_CHANNEL_OPTIONS, type AgentChannelOptions } from './agent-channel.options.js';
 import { AgentConnections } from './agent-connections.js';
+import { CommandDelivery } from './command-delivery.js';
 
 /**
  * Accepts the agents' command channel. The credential is checked right after the upgrade, from
@@ -39,6 +40,7 @@ export class AgentChannelGateway
   constructor(
     private readonly deviceAuth: DeviceAuthService,
     private readonly connections: AgentConnections,
+    private readonly delivery: CommandDelivery,
     @Inject(AGENT_CHANNEL_OPTIONS) options: AgentChannelOptions,
   ) {
     this.liveness = new SocketLiveness(options.pingIntervalMs);
@@ -78,6 +80,12 @@ export class AgentChannelGateway
       this.logger.log(context, 'Agent connected');
     }
     this.send(socket, { type: 'ready' });
+    try {
+      await this.delivery.connected({ device, socket });
+    } catch (error) {
+      // The sweep delivers what this missed.
+      this.logger.error({ err: error, ...context }, 'Could not deliver commands on connect');
+    }
   }
 
   handleDisconnect(socket: WebSocket): void {

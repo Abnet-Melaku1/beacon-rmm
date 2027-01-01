@@ -20,6 +20,7 @@ import {
 } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
+import { AgentChannelBus } from '../agent-channel/agent-channel-bus.js';
 import type { UserIdentity } from '../auth/access-token.service.js';
 import { MinimumRole } from '../auth/roles.js';
 import { CurrentUser, UserAuthGuard } from '../auth/user-auth.guard.js';
@@ -72,6 +73,7 @@ const toResponse = (command: StoredCommand, now: Date): CommandResponse => ({
 export class CommandsController {
   constructor(
     private readonly commands: CommandsRepository,
+    private readonly bus: AgentChannelBus,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
@@ -96,6 +98,11 @@ export class CommandsController {
     });
     if (result.outcome === 'device_not_found') throw new DeviceNotFoundError();
     if (result.outcome === 'key_reused') throw new IdempotencyKeyReusedError();
+    if (result.outcome === 'created') {
+      // After the commit, so the instance that delivers finds it. A replay sends no hint: the
+      // command was hinted when it was created.
+      await this.bus.commandCreated(user.tenantId, deviceId);
+    }
     reply.status(result.outcome === 'created' ? HttpStatus.CREATED : HttpStatus.OK);
     return toResponse(result.command, now);
   }

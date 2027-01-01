@@ -8,10 +8,12 @@
  */
 export const AGENT_CHANNEL_PATH = '/v1/agent/channel';
 
-/** What the server sends. `ready` means the connection is registered and can receive commands. */
-export interface AgentServerMessage {
-  type: 'ready';
-}
+/**
+ * What the server sends. `ready`: the connection is registered. `command`: a signed command;
+ * `payload` is the exact signed JSON string (see CommandSigner), to verify before parsing it.
+ */
+export type AgentServerMessage =
+  { type: 'ready' } | { type: 'command'; payload: string; signature: string; keyId: string };
 
 /** Close codes 4000-4999 are free for applications (RFC 6455 §7.4.2). */
 export const AGENT_CLOSE = {

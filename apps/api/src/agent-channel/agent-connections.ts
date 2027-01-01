@@ -47,4 +47,9 @@ export class AgentConnections {
     const connection = this.byDevice.get(deviceId);
     return connection?.device.tenantId === tenantId ? connection : undefined;
   }
+
+  /** Every device connected here. */
+  all(): IterableIterator<AgentConnection> {
+    return this.byDevice.values();
+  }
 }
